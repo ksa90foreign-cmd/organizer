@@ -1,6 +1,6 @@
 /* Органайзер — service worker: работа без интернета.
    При обновлении index.html увеличьте номер версии ниже. */
-const VERSION = 'organizer-v20';
+const VERSION = 'organizer-v21';
 const SHELL = [
   './',
   'index.html',
@@ -21,7 +21,7 @@ self.addEventListener('install', event => {
 self.addEventListener('activate', event => {
   event.waitUntil(
     caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k !== VERSION && !/-ocr$/.test(k)).map(k => caches.delete(k))))
+      .then(keys => Promise.all(keys.filter(k => k !== VERSION && !/-(ocr|cfg)$/.test(k)).map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });

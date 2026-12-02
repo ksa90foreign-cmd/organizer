@@ -34,8 +34,8 @@ const TS_EXPORT_FOLDER = 'Отчеты для Эрика'; // сюда клад�
 const TS_TEMPLATE = 'Timesheet_template';   // таблица-образец (Google Таблица)
 const TS_USER = 'Sergey Korobkov';          // как в названии файла
 const TS_SLOTS = { 1: '9:00-13:00', 2: '13:30-17:30' };
-const TS_ROWS = { 1: 7, 2: 8 };             // строки утра и дня первого проекта, текст в столбце C
-const TS_MAX_PROJECTS = 6;                  // проекты дня: строки 7–8, 9–10 … 17–18
+const TS_ROWS = { 1: 7, 2: 8 };             // строка 7 — первая половина дня, строка 8 — вторая половина дня
+const TS_CLEAR_ROWS = 10;                   // лишние строки 9–18 очищаются, чтобы в дне всегда было ровно 2 слота
 const DAYS_EN = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const MONTHS_EN = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const ID_RE = /^[A-Za-z0-9_\-.~:@+]{1,200}$/;
@@ -482,8 +482,10 @@ function setTsRecord_(db, monday, data) {
 
 /**
  * Пересобирает таблицу недели (понедельник monday) по всем записям «Работа»:
- * B2 — номер недели в месяце, B3 — дата, C7/C8 — утро/день с переводом.
- * Затем сохраняет копию в .xlsx рядом.
+ * B2 — номер недели в месяце, B3 — дата.
+ * В каждом дне ровно 2 строки: строка 7 (9:00-13:00) и строка 8 (13:30-17:30).
+ * В столбцах A и B — уникальные коды и названия проектов за этот промежуток через запятую,
+ * в столбце C — переведённые описания задач. Затем сохраняет копию в .xlsx рядом.
  */
 function rebuildWeek_(db, monday) {
   const mon = parseYmd_(monday);
@@ -501,6 +503,16 @@ function rebuildWeek_(db, monday) {
   }
   const ss = SpreadsheetApp.openById(file.getId());
 
+  // Справочник актуальных проектов (подтягиваем обновлённый код/название, если в старом логе пусто)
+  const projById = {}, projByName = {};
+  Object.keys(db.records).forEach(function (id) {
+    const p = db.records[id];
+    if (p && p.kind === 'project' && !p.del) {
+      projById[p.id] = p;
+      if (p.name) projByName[String(p.name).trim().toLowerCase()] = p;
+    }
+  });
+
   const logs = Object.keys(db.records).map(function (id) { return db.records[id]; })
     .filter(function (r) { return r && r.kind === 'log' && !r.del && r.date; });
 
@@ -515,32 +527,29 @@ function rebuildWeek_(db, monday) {
     const day = logs.filter(function (r) { return r.date === ymd; })
       .sort(function (a, b) { return (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0); });
 
-    // проекты дня в порядке первой записи; без проекта — строки 7/8 с номером и названием из образца
-    const projects = [], index = {};
-    day.forEach(function (r) {
-      const key = (r.pcode || r.pname) ? (String(r.pcode || '') + '|' + String(r.pname || '')) : '';
-      if (!(key in index)) { index[key] = projects.length; projects.push({ key: key, code: r.pcode || '', name: r.pname || '', items: [] }); }
-      projects[index[key]].items.push(r);
-    });
-    if (!projects.length) {
-      projects.push({ key: '', items: [] });
-      // выходной без записей — номер и название проекта не нужны (как в исходных таймшитах)
-      if (dayIdx >= 5) sh.getRange(TS_ROWS[1], 1, 2, 2).clearContent();
-    }
+    // Строки 9–18 всегда очищаются (в дне ровно 2 временных слота: 7 и 8)
+    sh.getRange(TS_ROWS[2] + 1, 1, TS_CLEAR_ROWS, 3).clearContent();
 
-    // дополнительные строки проектов (9–18) очищаем и заполняем заново
-    sh.getRange(TS_ROWS[1] + 2, 1, (TS_MAX_PROJECTS - 1) * 2, 3).clearContent();
-    projects.slice(0, TS_MAX_PROJECTS).forEach(function (p, k) {
-      [1, 2].forEach(function (slot) {
-        const row = TS_ROWS[slot] + 2 * k;
-        const texts = p.items.filter(function (r) { return Number(r.slot) === slot; })
-          .map(function (r) { return String(r.en || r.text || '').trim(); }).filter(Boolean);
-        if (p.key) {
-          sh.getRange(row, 1).setValue(p.code);
-          sh.getRange(row, 2).setValue(p.name);
-        }
-        sh.getRange(row, 3).setValue(TS_SLOTS[slot] + (texts.length ? ' ' + texts.join('; ') : ''));
+    [1, 2].forEach(function (slot) {
+      const row = TS_ROWS[slot];
+      const items = day.filter(function (r) { return Number(r.slot) === slot; });
+      const codes = [], names = [], texts = [];
+      const seenCodes = {}, seenNames = {};
+
+      items.forEach(function (r) {
+        const ref = (r.pid && projById[r.pid]) || (r.projectId && projById[r.projectId]) ||
+          (r.pname && projByName[String(r.pname).trim().toLowerCase()]) || null;
+        const code = String((ref && ref.code) || r.pcode || '').trim();
+        const pname = String((ref && ref.name) || r.pname || '').trim();
+        if (code && !seenCodes[code]) { seenCodes[code] = true; codes.push(code); }
+        if (pname && !seenNames[pname]) { seenNames[pname] = true; names.push(pname); }
+        const t = String(r.en || r.text || '').trim();
+        if (t) texts.push(t);
       });
+
+      sh.getRange(row, 1).setValue(codes.join(', ')).setWrap(true);
+      sh.getRange(row, 2).setValue(names.join(', ')).setWrap(true);
+      sh.getRange(row, 3).setValue(TS_SLOTS[slot] + (texts.length ? ' ' + texts.join('; ') : '')).setWrap(true);
     });
     if (fresh) sh.getRange(TS_ROWS[1], 4, 2, 7).clearContent(); // часы D:J утра и дня
   });
