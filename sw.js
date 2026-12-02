@@ -1,13 +1,13 @@
 /* Органайзер — service worker: работа без интернета.
    При обновлении index.html увеличьте номер версии ниже. */
-const VERSION = 'organizer-v21';
+const VERSION = 'organizer-v22';
 const SHELL = [
   './',
   'index.html',
-  'manifest.webmanifest',
-  'icons/icon-192.png',
-  'icons/icon-512.png',
-  'icons/apple-touch-icon.png',
+  'manifest.webmanifest?v=2',
+  'icons/icon-192.png?v=2',
+  'icons/icon-512.png?v=2',
+  'icons/apple-touch-icon.png?v=2',
   'lib/qrcode.js'
 ];
 const CACHE_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];
