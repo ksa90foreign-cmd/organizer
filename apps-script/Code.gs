@@ -40,6 +40,11 @@ const DAYS_EN = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturd
 const MONTHS_EN = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const ID_RE = /^[A-Za-z0-9_\-.~:@+]{1,200}$/;
 
+// --- ИИ-агент Gemini (ключ хранится только в ScriptProperties: GEMINI_API_KEY) ---
+const GEMINI_MODEL = 'gemini-3.5-flash-lite';
+const GEMINI_TTS_MODEL = 'gemini-3.8-flash-lite-tts';
+const GEMINI_DEFAULT_VOICE = 'Aoede';
+
 /** Однократная настройка: создаёт ключ доступа и файл данных. Повторный запуск ключ не меняет. */
 function setup() {
   // Google может выдать разрешения не все (галочки на экране согласия) — если чего-то не хватает,
@@ -162,8 +167,11 @@ function handle_(req) {
   const secret = PropertiesService.getScriptProperties().getProperty('SECRET');
   if (!secret) return json_({ ok: false, error: 'not_setup' });
   if (!req || req.key !== secret) return json_({ ok: false, error: 'auth' });
-  if (req.action === 'ping') return json_({ ok: true, service: 'life-organizer' });
+  if (req.action === 'ping') return json_({ ok: true, service: 'life-organizer', ai: !!PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY') });
   if (req.action === 'ocr') return handleOcr_(req);
+  if (req.action === 'ai') return handleAi_(req);
+  if (req.action === 'tts') return handleTts_(req);
+  if (req.action === 'set_ai_key') return handleSetAiKey_(req);
   if (req.action !== 'sync') return json_({ ok: false, error: 'bad_action' });
 
   const lock = LockService.getScriptLock();
@@ -614,4 +622,427 @@ function getDataFile_() {
 
 function json_(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+
+/* ================= ИИ-агент Gemini (голос, внесение данных, аналитика, TTS) ================= */
+
+function handleSetAiKey_(req) {
+  const k = String(req.apiKey || '').trim();
+  if (!k) return json_({ ok: false, error: 'empty_key' });
+  PropertiesService.getScriptProperties().setProperty('GEMINI_API_KEY', k);
+  return json_({ ok: true, ai: true });
+}
+
+function getGeminiKey_() {
+  return PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY') || '';
+}
+
+function geminiCall_(model, payload) {
+  const apiKey = getGeminiKey_();
+  if (!apiKey) throw new Error('no_ai_key');
+  const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent?key=' + encodeURIComponent(apiKey);
+  const res = UrlFetchApp.fetch(url, {
+    method: 'post',
+    contentType: 'application/json',
+    payload: JSON.stringify(payload),
+    muteHttpExceptions: true
+  });
+  const code = res.getResponseCode();
+  const txt = res.getContentText('UTF-8');
+  if (code < 200 || code >= 300) {
+    let msg = 'gemini_http_' + code;
+    try {
+      const e = JSON.parse(txt);
+      if (e && e.error && e.error.message) msg = e.error.message;
+    } catch (err) {}
+    throw new Error(msg);
+  }
+  return JSON.parse(txt);
+}
+
+function aiNewId_(prefix) {
+  return prefix + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+}
+
+function aiNorm_(s) {
+  return String(s || '').toLowerCase().replace(/ё/g, 'е').replace(/[\s_:.,\-–—]+/g, '');
+}
+
+function buildAiContext_(db, todayYmd, nowTime) {
+  const recs = Object.keys(db.records).map(function (id) { return db.records[id]; }).filter(function (r) { return r && !r.del; });
+  const groups = recs.filter(function (r) { return r.kind === 'group'; })
+    .sort(function (a, b) { return (a.order || 0) - (b.order || 0); })
+    .map(function (g) { return { id: g.id, name: g.name }; });
+  const items = recs.filter(function (r) { return r.kind === 'item' && !r.archived && !r.done; })
+    .sort(function (a, b) { return (a.order || 0) - (b.order || 0); })
+    .map(function (i) { return { id: i.id, group: i.group, title: i.title, details: i.details || '', focus: !!i.focus }; });
+  const accounts = recs.filter(function (r) { return r.kind === 'account'; })
+    .sort(function (a, b) { return (a.order || 0) - (b.order || 0); })
+    .map(function (a) { return { id: a.id, name: a.name, amount: Number(a.amount) || 0, cur: a.cur || 'RUB', note: a.note || '' }; });
+  const projects = recs.filter(function (r) { return r.kind === 'project'; })
+    .map(function (p) { return { id: p.id, code: p.code || '', name: p.name || '' }; });
+  const cutoffDate = new Date(parseYmd_(todayYmd).getTime() - 21 * 86400000);
+  const cutoffYmd = ymdOf_(cutoffDate);
+  const logs = recs.filter(function (r) { return r.kind === 'log' && r.date && r.date >= cutoffYmd; })
+    .sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : (Number(a.slot) || 0) - (Number(b.slot) || 0); })
+    .map(function (l) { return { id: l.id, date: l.date, slot: Number(l.slot) || 1, pcode: l.pcode || '', pname: l.pname || '', text: l.text || '' }; });
+  const settings = db.records.settings && !db.records.settings.del ? db.records.settings : {};
+  const d = parseYmd_(todayYmd);
+  const wdRu = ['Воскресенье', 'Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота'][d.getUTCDay()];
+  return {
+    today: todayYmd,
+    weekday: wdRu,
+    time: nowTime || '',
+    baseCurrency: settings.base || 'RUB',
+    groups: groups,
+    goals: items,
+    accounts: accounts,
+    projects: projects,
+    recentLogs: logs
+  };
+}
+
+function applyAiOps_(db, ops, weeks, todayYmd) {
+  const applied = [];
+  const undoMap = {};
+  const now = Date.now();
+  let seq = 0;
+  const stamp = function (id) {
+    seq += 1;
+    const ex = db.records[id];
+    return Math.max(now + seq, ex ? (Number(ex.u) || 0) + 1 : 0);
+  };
+  const remember = function (id) {
+    if (id in undoMap) return;
+    const ex = db.records[id];
+    undoMap[id] = ex && !ex.del ? JSON.parse(JSON.stringify(ex)) : null;
+  };
+  const saveRec = function (rec) {
+    remember(rec.id);
+    rec.u = stamp(rec.id);
+    if (rec.kind === 'log') prepareLog_(rec, db.records[rec.id], weeks);
+    db.rev += 1;
+    rec.rv = db.rev;
+    db.records[rec.id] = rec;
+  };
+  const liveOf = function (kind) {
+    return Object.keys(db.records).map(function (id) { return db.records[id]; })
+      .filter(function (r) { return r && r.kind === kind && !r.del; });
+  };
+  const nextOrd = function (kind) {
+    return liveOf(kind).reduce(function (m, r) { return Math.max(m, Number(r.order) || 0); }, 0) + 10;
+  };
+  const findGroup = function (gid, gname) {
+    if (gid && db.records[gid] && !db.records[gid].del && db.records[gid].kind === 'group') return db.records[gid];
+    if (gname) {
+      const n = aiNorm_(gname);
+      const found = liveOf('group').filter(function (g) { return aiNorm_(g.name) === n || aiNorm_(g.name).indexOf(n) >= 0; })[0];
+      if (found) return found;
+    }
+    return liveOf('group')[0] || null;
+  };
+  const findProject = function (pid, pcode, pname) {
+    if (pid && db.records[pid] && !db.records[pid].del && db.records[pid].kind === 'project') return db.records[pid];
+    const projs = liveOf('project');
+    if (pcode) {
+      const c = aiNorm_(pcode);
+      const f1 = projs.filter(function (p) { return aiNorm_(p.code) === c; })[0];
+      if (f1) return f1;
+    }
+    if (pname) {
+      const n = aiNorm_(pname);
+      const f2 = projs.filter(function (p) {
+        const pn = aiNorm_(p.name);
+        return pn === n || (n.length >= 3 && (pn.indexOf(n) >= 0 || n.indexOf(pn) >= 0));
+      })[0];
+      if (f2) return f2;
+    }
+    return null;
+  };
+
+  (Array.isArray(ops) ? ops : []).slice(0, 20).forEach(function (op) {
+    if (!op || typeof op !== 'object') return;
+    const type = String(op.op || '').trim();
+
+    if (type === 'add_group') {
+      const name = String(op.name || '').trim();
+      if (!name) return;
+      const rec = { id: aiNewId_('g'), kind: 'group', name: name, order: nextOrd('group'), createdAt: now + seq };
+      saveRec(rec);
+      applied.push('Группа «' + name + '»');
+    } else if (type === 'add_item') {
+      const title = String(op.title || '').trim();
+      if (!title) return;
+      let grp = findGroup(op.groupId, op.groupName);
+      if (!grp) {
+        const gname = String(op.groupName || 'Задачи').trim();
+        grp = { id: aiNewId_('g'), kind: 'group', name: gname, order: nextOrd('group'), createdAt: now + seq };
+        saveRec(grp);
+      }
+      const rec = {
+        id: aiNewId_('i'),
+        kind: 'item',
+        group: grp.id,
+        title: title,
+        details: String(op.details || '').trim(),
+        focus: !!op.focus,
+        done: false,
+        doneAt: null,
+        createdAt: now + seq,
+        order: nextOrd('item')
+      };
+      saveRec(rec);
+      applied.push('Цель «' + title + '»' + (rec.focus ? ' (в работе)' : ''));
+    } else if (type === 'update_item') {
+      const ex = op.id && db.records[op.id];
+      if (!ex || ex.del || ex.kind !== 'item') return;
+      const rec = JSON.parse(JSON.stringify(ex));
+      if (op.title != null && String(op.title).trim()) rec.title = String(op.title).trim();
+      if (op.details != null) rec.details = String(op.details).trim();
+      if (typeof op.focus === 'boolean') rec.focus = op.focus;
+      if (op.groupId || op.groupName) {
+        const g = findGroup(op.groupId, op.groupName);
+        if (g) rec.group = g.id;
+      }
+      if (typeof op.archived === 'boolean') {
+        rec.archived = op.archived;
+        rec.archivedAt = op.archived ? now : null;
+        if (op.archived) rec.focus = false;
+      }
+      saveRec(rec);
+      applied.push('Обновлена цель «' + rec.title + '»');
+    } else if (type === 'archive_item') {
+      const ex = op.id && db.records[op.id];
+      if (!ex || ex.del || ex.kind !== 'item') return;
+      const rec = JSON.parse(JSON.stringify(ex));
+      const g = db.records[rec.group];
+      rec.archived = true;
+      rec.archivedAt = now;
+      rec.focus = false;
+      rec.groupName = (g && g.name) || rec.groupName || '';
+      saveRec(rec);
+      applied.push('В архив: «' + rec.title + '»');
+    } else if (type === 'add_log') {
+      const text = String(op.text || '').trim();
+      if (!text) return;
+      const date = /^\d{4}-\d{2}-\d{2}$/.test(String(op.date || '')) ? String(op.date) : todayYmd;
+      const slot = Number(op.slot) === 2 ? 2 : 1;
+      const proj = findProject(op.projectId, op.pcode, op.pname);
+      const rec = {
+        id: aiNewId_('l'),
+        kind: 'log',
+        date: date,
+        slot: slot,
+        pid: proj ? proj.id : '',
+        pcode: (proj && proj.code) || String(op.pcode || '').trim(),
+        pname: (proj && proj.name) || String(op.pname || '').trim(),
+        text: text,
+        createdAt: now + seq
+      };
+      saveRec(rec);
+      applied.push('Отчёт ' + date + ' (' + (slot === 1 ? 'утро' : 'день') + (rec.pname ? ', ' + rec.pname : '') + '): ' + text);
+    } else if (type === 'update_log') {
+      const ex = op.id && db.records[op.id];
+      if (!ex || ex.del || ex.kind !== 'log') return;
+      const rec = JSON.parse(JSON.stringify(ex));
+      if (op.text != null && String(op.text).trim()) { rec.text = String(op.text).trim(); rec.en = ''; rec.enSrc = ''; }
+      if (/^\d{4}-\d{2}-\d{2}$/.test(String(op.date || ''))) rec.date = String(op.date);
+      if (op.slot === 1 || op.slot === 2) rec.slot = Number(op.slot);
+      if (op.projectId || op.pcode || op.pname) {
+        const proj = findProject(op.projectId, op.pcode, op.pname);
+        if (proj) { rec.pid = proj.id; rec.pcode = proj.code || ''; rec.pname = proj.name || ''; }
+        else {
+          if (op.pcode != null) rec.pcode = String(op.pcode).trim();
+          if (op.pname != null) rec.pname = String(op.pname).trim();
+        }
+      }
+      saveRec(rec);
+      applied.push('Обновлён отчёт ' + rec.date + ': ' + rec.text);
+    } else if (type === 'delete_log') {
+      const ex = op.id && db.records[op.id];
+      if (!ex || ex.del || ex.kind !== 'log') return;
+      remember(ex.id);
+      if (ex.date) weeks[mondayYmd_(ex.date)] = true;
+      db.rev += 1;
+      db.records[ex.id] = { id: ex.id, kind: 'log', del: true, date: ex.date, u: stamp(ex.id), rv: db.rev };
+      applied.push('Удалена запись отчёта: ' + (ex.text || ex.date));
+    } else if (type === 'add_account') {
+      const name = String(op.name || '').trim();
+      const amount = Number(op.amount);
+      if (!name || !isFinite(amount)) return;
+      const cur = String(op.cur || 'RUB').toUpperCase();
+      const rec = { id: aiNewId_('a'), kind: 'account', name: name, amount: Math.round(amount * 100) / 100, cur: cur, note: String(op.note || '').trim(), order: nextOrd('account'), createdAt: now + seq, at: now };
+      saveRec(rec);
+      applied.push('Счёт «' + name + '»: ' + fmt_(rec.amount) + ' ' + cur);
+    } else if (type === 'update_account') {
+      let ex = op.id && db.records[op.id];
+      if ((!ex || ex.del || ex.kind !== 'account') && op.name) {
+        const n = aiNorm_(op.name);
+        ex = liveOf('account').filter(function (a) { return aiNorm_(a.name) === n || aiNorm_(a.name).indexOf(n) >= 0; })[0];
+      }
+      if (!ex || ex.del || ex.kind !== 'account') return;
+      const rec = JSON.parse(JSON.stringify(ex));
+      if (op.amount != null && isFinite(Number(op.amount))) {
+        rec.amount = Math.round(Number(op.amount) * 100) / 100;
+      } else if (op.delta != null && isFinite(Number(op.delta))) {
+        rec.amount = Math.round(((Number(rec.amount) || 0) + Number(op.delta)) * 100) / 100;
+      }
+      if (op.cur) rec.cur = String(op.cur).toUpperCase();
+      if (op.note != null) rec.note = String(op.note).trim();
+      rec.at = now;
+      saveRec(rec);
+      applied.push('Счёт «' + rec.name + '»: ' + fmt_(rec.amount) + ' ' + (rec.cur || 'RUB'));
+    } else if (type === 'add_project') {
+      const name = String(op.name || '').trim();
+      if (!name) return;
+      const rec = { id: aiNewId_('p'), kind: 'project', code: String(op.code || '').trim(), name: name, createdAt: now + seq };
+      saveRec(rec);
+      applied.push('Проект «' + name + '»');
+    }
+  });
+
+  const undo = Object.keys(undoMap).map(function (id) { return [id, undoMap[id]]; });
+  return { applied: applied, undo: undo };
+}
+
+function handleAi_(req) {
+  if (!getGeminiKey_()) return json_({ ok: false, error: 'no_ai_key', message: 'Не задан ключ GEMINI_API_KEY в свойствах скрипта' });
+  const text = String(req.text || '').trim();
+  const audio = req.audio && req.audio.data ? req.audio : null;
+  if (!text && !audio) return json_({ ok: false, error: 'empty', message: 'Пустой запрос' });
+
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(25000)) return json_({ ok: false, error: 'busy', message: 'Сервер занят, попробуйте через пару секунд' });
+  try {
+    const file = getDataFile_();
+    const db = readDb_(file);
+    const since = Number(req.since) || 0;
+    const todayYmd = /^\d{4}-\d{2}-\d{2}$/.test(String(req.today || ''))
+      ? String(req.today)
+      : Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
+    const nowTime = String(req.nowTime || Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'HH:mm'));
+    const ctx = buildAiContext_(db, todayYmd, nowTime);
+
+    const sysPrompt = [
+      'Ты — персональный ИИ-помощник внутри личного органайзера Сергея.',
+      'Твоя задача: понимать голосовые и текстовые команды на русском, СРАЗУ вносить нужные изменения в органайзер через массив ops, а также анализировать цели, рабочие отчёты (таймшит) и деньги.',
+      'Отвечай строго валидным JSON без markdown-обёрток:',
+      '{"heard":"если было аудио — краткая расшифровка речи пользователя, иначе пустая строка","reply":"короткий естественный ответ на русском (1-4 предложения, БЕЗ звёздочек markdown и списков с дефисами, чтобы приятно звучало при озвучке голосом)","ops":[...]}',
+      'Доступные операции в ops:',
+      '- {"op":"add_group","name":"Название"}',
+      '- {"op":"add_item","groupId":"id из groups или пусто","groupName":"название группы","title":"текст цели","details":"уточнение или пусто","focus":true/false}',
+      '- {"op":"update_item","id":"id цели","title":"...","details":"...","focus":true/false,"archived":false}',
+      '- {"op":"archive_item","id":"id цели"}',
+      '- {"op":"add_log","date":"YYYY-MM-DD","slot":1 или 2,"projectId":"id из projects","pcode":"код","pname":"название","text":"что сделал по-русски"} (slot 1 = утро 9:00-13:00, slot 2 = день 13:30-17:30)',
+      '- {"op":"update_log","id":"id записи","date":"YYYY-MM-DD","slot":1 или 2,"projectId":"...","text":"..."}',
+      '- {"op":"delete_log","id":"id записи"}',
+      '- {"op":"add_account","name":"название","amount":10000,"cur":"RUB","note":""}',
+      '- {"op":"update_account","id":"id счёта","name":"название","amount":95000} ИЛИ {"op":"update_account","id":"id счёта","delta":-5000} (используй amount если назван новый остаток, delta если «потратил/прибавил/перевёл»)',
+      '- {"op":"add_project","code":"DBTOO...","name":"Название"}',
+      'Правила:',
+      '1) Всегда используй реальные id из контекста, если обновляешь/архивируешь существующую запись.',
+      '2) Для рабочего отчёта: если время не уточнено — до 13:30 ставь slot 1, после 13:30 — slot 2. Если пользователь просит аналитику/сводку и ничего не менять — ops должен быть пустым [].',
+      '3) Никогда не придумывай суммы и записи, которых пользователь не просил. Если запрос неясен — уточни коротко и оставь ops: [].',
+      'Актуальные данные органайзера:\n' + JSON.stringify(ctx)
+    ].join('\n');
+
+    const contents = [];
+    const history = Array.isArray(req.history) ? req.history.slice(-6) : [];
+    history.forEach(function (h) {
+      if (!h || !h.text) return;
+      contents.push({ role: h.role === 'model' ? 'model' : 'user', parts: [{ text: String(h.text) }] });
+    });
+
+    const userParts = [];
+    if (audio && audio.data) {
+      userParts.push({ inlineData: { mimeType: String(audio.mimeType || 'audio/webm'), data: String(audio.data) } });
+    }
+    if (text) {
+      userParts.push({ text: text });
+    } else {
+      userParts.push({ text: 'Послушай голосовое сообщение пользователя, расшифруй в поле heard, выполни нужные действия в ops и коротко ответь в reply.' });
+    }
+    contents.push({ role: 'user', parts: userParts });
+
+    const resp = geminiCall_(GEMINI_MODEL, {
+      systemInstruction: { parts: [{ text: sysPrompt }] },
+      contents: contents,
+      generationConfig: {
+        responseMimeType: 'application/json',
+        temperature: 0.25
+      }
+    });
+
+    const rawText = resp && resp.candidates && resp.candidates[0] && resp.candidates[0].content && resp.candidates[0].content.parts
+      ? resp.candidates[0].content.parts.map(function (p) { return p.text || ''; }).join('')
+      : '';
+    let parsed;
+    try {
+      parsed = JSON.parse(rawText);
+    } catch (err) {
+      const m = rawText.match(/\{[\s\S]*\}/);
+      parsed = m ? JSON.parse(m[0]) : { reply: rawText || 'Не удалось разобрать ответ модели', ops: [] };
+    }
+
+    const weeks = {};
+    const resOps = applyAiOps_(db, parsed.ops, weeks, todayYmd);
+    let changed = resOps.applied.length > 0;
+    Object.keys(weeks).forEach(function (monday) {
+      try { rebuildWeek_(db, monday); } catch (err) { setTsRecord_(db, monday, { error: String(err && err.message || err) }); }
+      changed = true;
+    });
+    if (changed) writeDb_(file, db);
+
+    const out = [];
+    if (changed) {
+      Object.keys(db.records).forEach(function (id) {
+        const r = db.records[id];
+        if ((Number(r.rv) || 0) > since) out.push(r);
+      });
+    }
+
+    return json_({
+      ok: true,
+      heard: String(parsed.heard || '').trim(),
+      reply: String(parsed.reply || 'Готово.').trim(),
+      applied: resOps.applied,
+      undo: resOps.undo,
+      rev: db.rev,
+      records: out
+    });
+  } catch (err) {
+    return json_({ ok: false, error: 'ai_error', message: String(err && err.message || err) });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function handleTts_(req) {
+  if (!getGeminiKey_()) return json_({ ok: false, error: 'no_ai_key' });
+  const raw = String(req.text || '').replace(/[*_`#]/g, '').replace(/\s+/g, ' ').trim();
+  if (!raw) return json_({ ok: false, error: 'empty' });
+  const text = raw.length > 650 ? raw.slice(0, 650) + '…' : raw;
+  const voice = String(req.voice || GEMINI_DEFAULT_VOICE);
+  try {
+    const resp = geminiCall_(GEMINI_TTS_MODEL, {
+      contents: [{ role: 'user', parts: [{ text: text }] }],
+      generationConfig: {
+        responseModalities: ['AUDIO'],
+        speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } }
+      }
+    });
+    const parts = resp && resp.candidates && resp.candidates[0] && resp.candidates[0].content && resp.candidates[0].content.parts || [];
+    for (let i = 0; i < parts.length; i++) {
+      if (parts[i].inlineData && parts[i].inlineData.data) {
+        return json_({
+          ok: true,
+          mimeType: parts[i].inlineData.mimeType || 'audio/wav',
+          data: parts[i].inlineData.data
+        });
+      }
+    }
+    return json_({ ok: false, error: 'no_audio' });
+  } catch (err) {
+    return json_({ ok: false, error: 'tts_error', message: String(err && err.message || err) });
+  }
 }

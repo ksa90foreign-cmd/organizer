@@ -21,74 +21,77 @@
 <noscript><link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet"></noscript>
 <style>
 :root{
-  /* Минималистичный нейтральный ч/б Liquid Glass. Телефон — колонка; от 960px — две колонки */
-  --bg:#eaecf0;
-  --surface:rgba(255,255,255,.58);
-  --surface-strong:rgba(255,255,255,.82);
-  --surface-2:rgba(17,18,20,.055);
-  --ink:#111214;
-  --muted:#636771;
-  --faint:#969ba6;
-  --line:rgba(17,18,20,.09);
-  --glass-edge:rgba(255,255,255,.82);
-  --glass-inset:inset 0 1px 0 rgba(255,255,255,.9), inset 0 -1px 0 rgba(17,18,20,.04);
-  --accent:#111214;
+  /* Скульптурный минималистичный ч/б Liquid Glass */
+  --bg:#dfe3ea;
+  --surface:linear-gradient(155deg, rgba(255,255,255,.78) 0%, rgba(255,255,255,.42) 52%, rgba(255,255,255,.64) 100%);
+  --surface-flat:rgba(255,255,255,.62);
+  --surface-strong:rgba(255,255,255,.86);
+  --surface-2:rgba(17,18,20,.06);
+  --ink:#0f1013;
+  --muted:#5c616c;
+  --faint:#8e94a0;
+  --line:rgba(17,18,20,.095);
+  --glass-edge:rgba(255,255,255,.88);
+  --glass-inset:inset 0 1.5px 0 rgba(255,255,255,.95), inset 0 -1px 0 rgba(17,18,20,.06), inset 1px 0 0 rgba(255,255,255,.45);
+  --accent:#101114;
   --accent-ink:#ffffff;
-  --accent-soft:rgba(17,18,20,.075);
+  --accent-soft:rgba(17,18,20,.085);
   --ok:#1b1d21;
   --danger:#2c2e34;
-  --star:#111214;
-  --shadow:0 1px 2px rgba(10,11,14,.04),0 10px 30px rgba(10,11,14,.065);
-  --shadow-lg:0 20px 50px rgba(10,11,14,.16);
-  --blur:blur(24px) saturate(135%);
+  --star:#101114;
+  --shadow:0 2px 4px rgba(10,11,14,.04), 0 14px 36px rgba(10,11,14,.09);
+  --shadow-lg:0 24px 64px rgba(10,11,14,.2);
+  --blur:blur(30px) saturate(155%);
   --font-body:"Golos Text",system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;
   --font-num:"JetBrains Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace;
-  --r:18px;
-  --r-sm:12px;
+  --r:24px;
+  --r-sm:14px;
   color-scheme:light;
 }
 @media (prefers-color-scheme: dark){
   :root:not([data-theme="light"]){
-    --bg:#0a0b0d;
-    --surface:rgba(24,26,30,.56);
-    --surface-strong:rgba(28,30,35,.84);
-    --surface-2:rgba(255,255,255,.065);
-    --ink:#f2f3f5;
-    --muted:#9095a0;
-    --faint:#616670;
-    --line:rgba(255,255,255,.11);
-    --glass-edge:rgba(255,255,255,.16);
-    --glass-inset:inset 0 1px 0 rgba(255,255,255,.14), inset 0 -1px 0 rgba(0,0,0,.35);
-    --accent:#f2f3f5;
-    --accent-ink:#0b0c0e;
-    --accent-soft:rgba(255,255,255,.11);
+    --bg:#060709;
+    --surface:linear-gradient(155deg, rgba(255,255,255,.135) 0%, rgba(255,255,255,.04) 46%, rgba(255,255,255,.085) 100%);
+    --surface-flat:rgba(24,26,31,.58);
+    --surface-strong:rgba(26,28,34,.84);
+    --surface-2:rgba(255,255,255,.08);
+    --ink:#f5f6f8;
+    --muted:#9aa0ac;
+    --faint:#686e7a;
+    --line:rgba(255,255,255,.12);
+    --glass-edge:rgba(255,255,255,.22);
+    --glass-inset:inset 0 1.5px 0 rgba(255,255,255,.24), inset 0 -1px 0 rgba(0,0,0,.45), inset 1px 0 0 rgba(255,255,255,.09);
+    --accent:#f5f6f8;
+    --accent-ink:#090a0d;
+    --accent-soft:rgba(255,255,255,.12);
     --ok:#e5e7eb;
     --danger:#d1d5db;
-    --star:#f2f3f5;
-    --shadow:0 2px 6px rgba(0,0,0,.35),0 14px 36px rgba(0,0,0,.45);
-    --shadow-lg:0 24px 60px rgba(0,0,0,.65);
+    --star:#f5f6f8;
+    --shadow:0 4px 10px rgba(0,0,0,.42), 0 18px 44px rgba(0,0,0,.55);
+    --shadow-lg:0 28px 70px rgba(0,0,0,.72);
     color-scheme:dark;
   }
 }
 :root[data-theme="dark"]{
-  --bg:#0a0b0d;
-  --surface:rgba(24,26,30,.56);
-  --surface-strong:rgba(28,30,35,.84);
-  --surface-2:rgba(255,255,255,.065);
-  --ink:#f2f3f5;
-  --muted:#9095a0;
-  --faint:#616670;
-  --line:rgba(255,255,255,.11);
-  --glass-edge:rgba(255,255,255,.16);
-  --glass-inset:inset 0 1px 0 rgba(255,255,255,.14), inset 0 -1px 0 rgba(0,0,0,.35);
-  --accent:#f2f3f5;
-  --accent-ink:#0b0c0e;
-  --accent-soft:rgba(255,255,255,.11);
+  --bg:#060709;
+  --surface:linear-gradient(155deg, rgba(255,255,255,.135) 0%, rgba(255,255,255,.04) 46%, rgba(255,255,255,.085) 100%);
+  --surface-flat:rgba(24,26,31,.58);
+  --surface-strong:rgba(26,28,34,.84);
+  --surface-2:rgba(255,255,255,.08);
+  --ink:#f5f6f8;
+  --muted:#9aa0ac;
+  --faint:#686e7a;
+  --line:rgba(255,255,255,.12);
+  --glass-edge:rgba(255,255,255,.22);
+  --glass-inset:inset 0 1.5px 0 rgba(255,255,255,.24), inset 0 -1px 0 rgba(0,0,0,.45), inset 1px 0 0 rgba(255,255,255,.09);
+  --accent:#f5f6f8;
+  --accent-ink:#090a0d;
+  --accent-soft:rgba(255,255,255,.12);
   --ok:#e5e7eb;
   --danger:#d1d5db;
-  --star:#f2f3f5;
-  --shadow:0 2px 6px rgba(0,0,0,.35),0 14px 36px rgba(0,0,0,.45);
-  --shadow-lg:0 24px 60px rgba(0,0,0,.65);
+  --star:#f5f6f8;
+  --shadow:0 4px 10px rgba(0,0,0,.42), 0 18px 44px rgba(0,0,0,.55);
+  --shadow-lg:0 28px 70px rgba(0,0,0,.72);
   color-scheme:dark;
 }
 
@@ -97,29 +100,51 @@ html,body{height:100%}
 body{
   margin:0;
   background-color:var(--bg);
-  background-image:
-    radial-gradient(60% 50% at 12% 0%, rgba(255,255,255,.88) 0%, transparent 65%),
-    radial-gradient(50% 45% at 92% 14%, rgba(202,207,216,.62) 0%, transparent 65%),
-    radial-gradient(55% 55% at 50% 100%, rgba(255,255,255,.55) 0%, transparent 70%);
-  background-attachment:fixed;
   color:var(--ink);
   font:400 15px/1.45 var(--font-body);
   -webkit-font-smoothing:antialiased;
   -webkit-tap-highlight-color:transparent;
+  position:relative;
+  overflow-x:hidden;
+}
+/* Световые монохромные слои за стеклом — создают живое преломление Liquid Glass */
+body::before,body::after{
+  content:"";position:fixed;inset:-18%;z-index:-1;pointer-events:none;
+}
+body::before{
+  background:
+    radial-gradient(38% 34% at 18% 12%, rgba(255,255,255,.95) 0%, transparent 70%),
+    radial-gradient(34% 38% at 84% 22%, rgba(164,172,186,.62) 0%, transparent 72%),
+    radial-gradient(42% 36% at 52% 84%, rgba(255,255,255,.82) 0%, transparent 70%),
+    radial-gradient(28% 28% at 14% 76%, rgba(145,152,166,.46) 0%, transparent 68%);
+  filter:blur(28px);
+}
+body::after{
+  background:radial-gradient(50% 40% at 50% 0%, rgba(255,255,255,.35) 0%, transparent 70%);
 }
 @media (prefers-color-scheme: dark){
-  :root:not([data-theme="light"]) body{
-    background-image:
-      radial-gradient(55% 45% at 15% 0%, rgba(255,255,255,.075) 0%, transparent 65%),
-      radial-gradient(45% 40% at 88% 18%, rgba(255,255,255,.045) 0%, transparent 65%),
-      radial-gradient(60% 50% at 50% 100%, rgba(255,255,255,.04) 0%, transparent 70%);
+  :root:not([data-theme="light"]) body::before{
+    background:
+      radial-gradient(38% 34% at 16% 10%, rgba(255,255,255,.22) 0%, transparent 68%),
+      radial-gradient(36% 38% at 86% 24%, rgba(190,198,214,.16) 0%, transparent 70%),
+      radial-gradient(42% 36% at 54% 86%, rgba(255,255,255,.14) 0%, transparent 70%),
+      radial-gradient(30% 30% at 14% 74%, rgba(160,168,184,.12) 0%, transparent 68%);
+    filter:blur(42px);
+  }
+  :root:not([data-theme="light"]) body::after{
+    background:radial-gradient(55% 45% at 50% -10%, rgba(255,255,255,.09) 0%, transparent 68%);
   }
 }
-:root[data-theme="dark"] body{
-  background-image:
-    radial-gradient(55% 45% at 15% 0%, rgba(255,255,255,.075) 0%, transparent 65%),
-    radial-gradient(45% 40% at 88% 18%, rgba(255,255,255,.045) 0%, transparent 65%),
-    radial-gradient(60% 50% at 50% 100%, rgba(255,255,255,.04) 0%, transparent 70%);
+:root[data-theme="dark"] body::before{
+  background:
+    radial-gradient(38% 34% at 16% 10%, rgba(255,255,255,.22) 0%, transparent 68%),
+    radial-gradient(36% 38% at 86% 24%, rgba(190,198,214,.16) 0%, transparent 70%),
+    radial-gradient(42% 36% at 54% 86%, rgba(255,255,255,.14) 0%, transparent 70%),
+    radial-gradient(30% 30% at 14% 74%, rgba(160,168,184,.12) 0%, transparent 68%);
+  filter:blur(42px);
+}
+:root[data-theme="dark"] body::after{
+  background:radial-gradient(55% 45% at 50% -10%, rgba(255,255,255,.09) 0%, transparent 68%);
 }
 button,input,select,textarea{font:inherit;color:inherit}
 h1,h2,h3{text-wrap:balance;margin:0}
@@ -131,7 +156,7 @@ a:hover{text-decoration-color:var(--ink)}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 
 /* ---------- Каркас (Liquid Glass) ---------- */
-.wrap{max-width:1120px;margin:0 auto;padding:calc(18px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(52px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left))}
+.wrap{max-width:1120px;margin:0 auto;padding:calc(18px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(118px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left))}
 .top{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:20px}
 .top h1{font-size:23px;font-weight:600;letter-spacing:-.02em}
 .top .date{margin:3px 0 0;color:var(--muted);font-size:13.5px}
@@ -371,7 +396,7 @@ select.inp{appearance:auto}
 .check-line input{width:18px;height:18px;accent-color:var(--ink)}
 
 .toast{
-  position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translate(-50%,20px);
+  position:fixed;left:50%;bottom:calc(92px + env(safe-area-inset-bottom));transform:translate(-50%,20px);
   background:var(--accent);color:var(--accent-ink);
   padding:10px 18px;border-radius:999px;font-size:14px;display:flex;gap:14px;align-items:center;
   opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;z-index:60;max-width:calc(100% - 32px);
@@ -379,6 +404,72 @@ select.inp{appearance:auto}
 }
 .toast.show{opacity:1;transform:translate(-50%,0);pointer-events:auto}
 .toast .link{color:var(--accent-ink);opacity:1;text-decoration:underline;font-size:14px}
+
+/* ---------- Плавающая нижняя кнопка и голосовой ИИ-агент (Liquid Glass) ---------- */
+.ai-dock{
+  position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);
+  z-index:40;display:flex;align-items:center;gap:6px;padding:6px;
+  background:var(--surface);backdrop-filter:blur(34px) saturate(165%);-webkit-backdrop-filter:blur(34px) saturate(165%);
+  border:1px solid var(--glass-edge);border-radius:999px;
+  box-shadow:var(--glass-inset),var(--shadow-lg);
+}
+.ai-btn{
+  display:inline-flex;align-items:center;gap:8px;height:44px;padding:0 16px;border-radius:999px;
+  border:1px solid transparent;background:transparent;color:var(--ink);font-size:14px;font-weight:500;
+  cursor:pointer;white-space:nowrap;transition:background .18s,transform .15s,border-color .18s,box-shadow .18s;
+}
+.ai-btn:hover{background:var(--surface-2)}
+.ai-btn:active{transform:scale(.95)}
+.ai-btn svg{width:19px;height:19px;flex:0 0 auto}
+.ai-btn.mic{
+  background:var(--accent);color:var(--accent-ink);padding:0 18px;
+  box-shadow:0 6px 20px rgba(0,0,0,.22), inset 0 1px 0 rgba(255,255,255,.25);
+}
+.ai-btn.mic:hover{filter:brightness(1.08);background:var(--accent)}
+.ai-btn.mic.rec{animation:recPulse 1.2s ease-in-out infinite}
+@keyframes recPulse{
+  0%,100%{box-shadow:0 0 0 0 rgba(128,128,128,.55), 0 6px 20px rgba(0,0,0,.24)}
+  50%{box-shadow:0 0 0 12px rgba(128,128,128,0), 0 6px 20px rgba(0,0,0,.24)}
+}
+.ai-btn.icon-only{width:44px;padding:0;justify-content:center}
+.ai-pill{
+  position:fixed;left:50%;bottom:calc(80px + env(safe-area-inset-bottom));transform:translateX(-50%);
+  z-index:41;max-width:min(520px, calc(100% - 28px));
+  background:var(--surface-strong);backdrop-filter:blur(32px) saturate(155%);-webkit-backdrop-filter:blur(32px) saturate(155%);
+  border:1px solid var(--glass-edge);border-radius:20px;padding:11px 15px;
+  box-shadow:var(--glass-inset),var(--shadow-lg);font-size:13.5px;line-height:1.4;
+  display:flex;align-items:center;gap:10px;
+}
+.ai-pill .p-txt{flex:1;min-width:0;overflow-wrap:anywhere}
+.ai-pill .p-dot{width:8px;height:8px;border-radius:50%;background:var(--ink);flex:0 0 auto;animation:pulse 1s ease-in-out infinite}
+
+.ai-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}
+.ai-head h2{margin:0;display:flex;align-items:center;gap:8px}
+.ai-head-r{display:flex;align-items:center;gap:6px}
+.ai-voice-btn{
+  display:inline-flex;align-items:center;gap:5px;height:32px;padding:0 10px;border-radius:999px;
+  border:1px solid var(--glass-edge);background:var(--surface-2);color:var(--muted);font-size:12.5px;cursor:pointer;
+}
+.ai-voice-btn.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.ai-voice-btn svg{width:15px;height:15px}
+.ai-chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.ai-chip{
+  border:1px solid var(--glass-edge);background:var(--surface);box-shadow:var(--glass-inset);
+  border-radius:999px;padding:5px 11px;font-size:12.5px;color:var(--ink);cursor:pointer;
+  transition:background .15s,transform .14s;
+}
+.ai-chip:hover{background:var(--surface-strong)}
+.ai-chip:active{transform:scale(.96)}
+.ai-log{display:grid;gap:10px;max-height:46vh;overflow:auto;padding:2px 2px 6px;margin-bottom:12px}
+.ai-msg{padding:11px 14px;border-radius:18px;font-size:14.5px;line-height:1.45;overflow-wrap:anywhere;border:1px solid var(--line)}
+.ai-msg.u{background:var(--accent);color:var(--accent-ink);border-color:transparent;justify-self:end;max-width:88%;border-bottom-right-radius:6px}
+.ai-msg.a{background:var(--surface);box-shadow:var(--glass-inset);border-color:var(--glass-edge);justify-self:start;max-width:94%;border-bottom-left-radius:6px}
+.ai-ops{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
+.ai-op{font-size:12px;padding:3px 9px;border-radius:999px;background:var(--surface-2);border:1px solid var(--line);color:var(--ink)}
+.ai-msg-foot{display:flex;align-items:center;gap:10px;margin-top:8px;font-size:12.5px}
+.ai-bar{display:flex;align-items:center;gap:8px}
+.ai-bar .inp{border-radius:999px;padding:10px 15px}
+.ai-bar .ai-btn{height:42px}
 
 @media (prefers-reduced-motion: reduce){*{transition:none !important;animation:none !important}}
 </style>
@@ -465,6 +556,27 @@ select.inp{appearance:auto}
     </section>
     </div>
   </div>
+</div>
+
+<div class="ai-pill" id="aiPill" hidden>
+  <i class="p-dot" id="aiPillDot"></i>
+  <div class="p-txt" id="aiPillText"></div>
+  <button type="button" class="link" id="aiPillAct" hidden></button>
+  <button type="button" class="icon-btn" data-action="ai-pill-close" aria-label="Скрыть" style="width:28px;height:28px">×</button>
+</div>
+
+<div class="ai-dock" id="aiDock" role="region" aria-label="ИИ-агент Gemini">
+  <button type="button" class="ai-btn mic" id="dockMic" data-action="ai-mic" aria-label="Сказать агенту">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3M9 21h6"/></svg>
+    <span id="dockMicLabel">Голос</span>
+  </button>
+  <button type="button" class="ai-btn" data-action="ai-open" aria-label="Открыть ИИ-агента">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.6L19.5 10.5l-5.6 1.9L12 18l-1.9-5.6-5.6-1.9 5.6-1.9L12 3z"/></svg>
+    <span>Агент</span>
+  </button>
+  <button type="button" class="ai-btn icon-only" id="dockStop" data-action="ai-stop-voice" aria-label="Остановить озвучку" title="Остановить озвучку" hidden>
+    <svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>
+  </button>
 </div>
 
 <div class="sheet-wrap" id="sheet" role="dialog" aria-modal="true" aria-label="Редактирование">
@@ -1775,6 +1887,40 @@ document.addEventListener('click', e => {
 
     case 'close-sheet': closeSheet(); break;
     case 'open-settings': settingsSheet(); break;
+    case 'ai-open': aiSheet(); break;
+    case 'ai-mic': aiToggleMic(); break;
+    case 'ai-stop-voice': aiStopVoice(); break;
+    case 'ai-toggle-voice':
+      ai.voice = !ai.voice;
+      try { localStorage.setItem('organizer.ai.voice', ai.voice ? '1' : '0'); } catch (e) {}
+      if (!ai.voice) aiStopVoice();
+      if ($('#sheet').dataset.kind === 'ai' && $('#sheet').classList.contains('open')) aiSheet();
+      break;
+    case 'ai-clear':
+      ai.msgs = [];
+      aiStopVoice();
+      if ($('#sheet').dataset.kind === 'ai' && $('#sheet').classList.contains('open')) aiSheet();
+      break;
+    case 'ai-quick':
+      aiUnlockAudio();
+      aiSend({ text: el.dataset.q || '' });
+      break;
+    case 'ai-speak':
+      aiUnlockAudio();
+      aiSpeak(el.dataset.text || '');
+      break;
+    case 'ai-undo': {
+      const idx = Number(el.dataset.idx);
+      const m = ai.msgs[idx];
+      if (m && m.undo && m.undo.length && !m.undone) {
+        m.undone = true;
+        putMany(m.undo);
+        toast('Изменения агента отменены');
+        if ($('#sheet').dataset.kind === 'ai' && $('#sheet').classList.contains('open')) aiSheet();
+      }
+      break;
+    }
+    case 'ai-pill-close': aiHidePill(); break;
     case 'sync-now': sync(); break;
     case 'refresh-fx':
       fetchFx(true).then(ok => {
@@ -2013,6 +2159,16 @@ document.addEventListener('submit', e => {
     return;
   }
 
+  if (f.id === 'fAi') {
+    const inp = $('#aiInp');
+    const txt = inp ? inp.value.trim() : '';
+    if (!txt || ai.busy) return;
+    inp.value = '';
+    aiUnlockAudio();
+    aiSend({ text: txt });
+    return;
+  }
+
   if (f.id === 'fConnect') {
     const btn = f.querySelector('[type="submit"]');
     btn.disabled = true;
@@ -2230,6 +2386,326 @@ window.addEventListener('online', () => sync());
 window.addEventListener('offline', () => { if (configured()) setSync('offline'); });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { render(); sync(); if (autoRates()) fetchFx(false); } });
 setInterval(() => { if (document.visibilityState === 'visible') sync(); }, 60000);
+
+/* ================= ИИ-агент Gemini (голос + внесение данных + озвучка TTS) ================= */
+const ai = {
+  msgs: [],
+  busy: false,
+  rec: null,
+  recStream: null,
+  recChunks: [],
+  recTimer: null,
+  recSec: 0,
+  voice: localStorage.getItem('organizer.ai.voice') !== '0',
+  audio: null,
+  speaking: false,
+  pillTimer: null
+};
+
+function aiUnlockAudio() {
+  if (!ai.audio) {
+    ai.audio = new Audio();
+    ai.audio.playsInline = true;
+  }
+  try {
+    // тихий 1-sample WAV для разблокировки автовоспроизведения на iOS/desktop по клику пользователя
+    ai.audio.src = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+    const p = ai.audio.play();
+    if (p && p.catch) p.catch(() => {});
+  } catch (e) {}
+}
+
+function aiSetSpeaking(on) {
+  ai.speaking = !!on;
+  const st = $('#dockStop');
+  if (st) st.hidden = !ai.speaking;
+}
+
+function aiStopVoice() {
+  if (ai.audio) { try { ai.audio.pause(); ai.audio.currentTime = 0; } catch (e) {} }
+  if ('speechSynthesis' in window) { try { speechSynthesis.cancel(); } catch (e) {} }
+  aiSetSpeaking(false);
+}
+
+function aiSpeakBrowser(text) {
+  if (!('speechSynthesis' in window) || !text) return;
+  try {
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'ru-RU';
+    u.rate = 1.05;
+    const vs = speechSynthesis.getVoices ? speechSynthesis.getVoices() : [];
+    const ru = vs.find(v => /^ru/i.test(v.lang) && /google|milena|yuri|irina|pavel/i.test(v.name)) || vs.find(v => /^ru/i.test(v.lang));
+    if (ru) u.voice = ru;
+    u.onstart = () => aiSetSpeaking(true);
+    u.onend = () => aiSetSpeaking(false);
+    u.onerror = () => aiSetSpeaking(false);
+    speechSynthesis.speak(u);
+  } catch (e) { aiSetSpeaking(false); }
+}
+
+async function aiSpeak(text) {
+  text = String(text || '').trim();
+  if (!text) return;
+  aiStopVoice();
+  if (!configured()) { aiSpeakBrowser(text); return; }
+  aiSetSpeaking(true);
+  try {
+    const res = await callApi({ action: 'tts', text });
+    if (!ai.speaking) return; // пользователь нажал «Стоп» пока шёл запрос
+    if (res && res.data) {
+      if (!ai.audio) { ai.audio = new Audio(); ai.audio.playsInline = true; }
+      ai.audio.src = 'data:' + (res.mimeType || 'audio/wav') + ';base64,' + res.data;
+      ai.audio.onended = () => aiSetSpeaking(false);
+      ai.audio.onerror = () => { aiSetSpeaking(false); aiSpeakBrowser(text); };
+      await ai.audio.play();
+      return;
+    }
+  } catch (e) {}
+  if (ai.speaking) aiSpeakBrowser(text);
+}
+
+function aiShowPill(text, opt) {
+  opt = opt || {};
+  clearTimeout(ai.pillTimer);
+  const p = $('#aiPill'); if (!p) return;
+  $('#aiPillText').textContent = text;
+  $('#aiPillDot').hidden = !opt.pulse;
+  const act = $('#aiPillAct');
+  if (opt.action && opt.onAction) {
+    act.hidden = false;
+    act.textContent = opt.action;
+    act.onclick = () => { opt.onAction(); aiHidePill(); };
+  } else {
+    act.hidden = true;
+    act.onclick = null;
+  }
+  p.hidden = false;
+  if (opt.autoHide) ai.pillTimer = setTimeout(aiHidePill, opt.autoHide);
+}
+function aiHidePill() {
+  clearTimeout(ai.pillTimer);
+  const p = $('#aiPill'); if (p) p.hidden = true;
+}
+
+function aiUpdateMicUi() {
+  const isRec = !!ai.rec;
+  const mm = Math.floor(ai.recSec / 60), ss = String(ai.recSec % 60).padStart(2, '0');
+  const t = isRec ? ('Стоп ' + mm + ':' + ss) : 'Голос';
+  ['dockMic', 'sheetMic'].forEach(id => {
+    const b = document.getElementById(id);
+    if (!b) return;
+    b.classList.toggle('rec', isRec);
+    b.disabled = ai.busy && !isRec;
+  });
+  const lbl = $('#dockMicLabel'); if (lbl) lbl.textContent = isRec ? (mm + ':' + ss) : (ai.busy ? '…' : 'Голос');
+  const slbl = $('#sheetMicLabel'); if (slbl) slbl.textContent = t;
+}
+
+function aiPickMime() {
+  if (typeof MediaRecorder === 'undefined') return '';
+  const list = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'];
+  for (let i = 0; i < list.length; i++) {
+    if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(list[i])) return list[i];
+  }
+  return '';
+}
+
+function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onloadend = () => {
+      const s = String(r.result || '');
+      const i = s.indexOf(',');
+      resolve(i >= 0 ? s.slice(i + 1) : s);
+    };
+    r.onerror = reject;
+    r.readAsDataURL(blob);
+  });
+}
+
+async function aiToggleMic() {
+  aiUnlockAudio();
+  if (ai.rec) {
+    try { ai.rec.stop(); } catch (e) {}
+    return;
+  }
+  if (ai.busy) return;
+  if (!configured()) { toast('Сначала подключите Google Диск в настройках'); settingsSheet(); return; }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
+    toast('Запись голоса не поддерживается в этом браузере — введите текст');
+    aiSheet();
+    return;
+  }
+  aiStopVoice();
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const mime = aiPickMime();
+    const rec = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+    ai.rec = rec;
+    ai.recStream = stream;
+    ai.recChunks = [];
+    ai.recSec = 0;
+    rec.ondataavailable = e => { if (e.data && e.data.size > 0) ai.recChunks.push(e.data); };
+    rec.onstop = async () => {
+      clearInterval(ai.recTimer);
+      const chunks = ai.recChunks;
+      const actualMime = (rec.mimeType || mime || 'audio/webm').split(';')[0];
+      if (ai.recStream) ai.recStream.getTracks().forEach(tr => tr.stop());
+      ai.rec = null; ai.recStream = null; ai.recChunks = [];
+      aiUpdateMicUi();
+      const blob = new Blob(chunks, { type: actualMime });
+      if (blob.size < 400) { aiHidePill(); return; }
+      const b64 = await blobToBase64(blob);
+      aiSend({ audio: { mimeType: actualMime, data: b64 } });
+    };
+    rec.start();
+    ai.recTimer = setInterval(() => {
+      ai.recSec += 1;
+      aiUpdateMicUi();
+      if (ai.recSec >= 60 && ai.rec) try { ai.rec.stop(); } catch (e) {}
+    }, 1000);
+    aiUpdateMicUi();
+    if ($('#sheet').dataset.kind !== 'ai' || !$('#sheet').classList.contains('open')) {
+      aiShowPill('Слушаю… нажмите на кнопку микрофона ещё раз, чтобы отправить', { pulse: true });
+    }
+  } catch (e) {
+    toast('Нет доступа к микрофону — разрешите микрофон в настройках браузера');
+  }
+}
+
+async function aiSend(payload) {
+  if (ai.busy) return;
+  if (!configured()) { toast('Сначала подключите Google Диск в настройках'); settingsSheet(); return; }
+  aiStopVoice();
+  ai.busy = true;
+  aiUpdateMicUi();
+  const sheetOpen = $('#sheet').dataset.kind === 'ai' && $('#sheet').classList.contains('open');
+  const uMsg = { role: 'user', text: payload.text || '🎙️ Голосовое сообщение…' };
+  ai.msgs.push(uMsg);
+  if (sheetOpen) aiSheet();
+  else aiShowPill(payload.audio ? 'Слушаю и вношу изменения…' : 'Думаю…', { pulse: true });
+
+  // сначала отдадим несинхронизированные локальные правки, если есть
+  if (Object.keys(state.dirty).length) {
+    try { await sync(); } catch (e) {}
+  }
+
+  const now = new Date();
+  const nowTime = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+  const history = ai.msgs.slice(-7, -1).map(m => ({ role: m.role === 'user' ? 'user' : 'model', text: m.text }));
+  try {
+    const res = await callApi({
+      action: 'ai',
+      since: state.rev,
+      today: ymd(now),
+      nowTime,
+      text: payload.text || '',
+      audio: payload.audio || null,
+      history
+    });
+    if (res.heard && payload.audio) uMsg.text = '🎙️ ' + res.heard;
+    if (Array.isArray(res.records) && res.records.length) {
+      res.records.forEach(r => {
+        if (!r || typeof r.id !== 'string') return;
+        state.records[r.id] = r;
+        delete state.dirty[r.id];
+      });
+      state.rev = Math.max(state.rev, res.rev || 0);
+      state.lastSync = Date.now();
+      saveState();
+      render();
+    }
+    const aMsg = {
+      role: 'model',
+      text: res.reply || 'Готово.',
+      applied: Array.isArray(res.applied) ? res.applied : [],
+      undo: Array.isArray(res.undo) ? res.undo : [],
+      undone: false
+    };
+    ai.msgs.push(aMsg);
+    const idx = ai.msgs.length - 1;
+    if ($('#sheet').dataset.kind === 'ai' && $('#sheet').classList.contains('open')) {
+      aiSheet();
+    } else {
+      const summary = aMsg.applied.length ? ('✓ ' + aMsg.applied.join(' · ') + ' — ') : '';
+      aiShowPill(summary + aMsg.text, {
+        autoHide: 11000,
+        action: aMsg.undo.length ? 'Отменить' : 'Чат',
+        onAction: () => {
+          if (aMsg.undo.length && !aMsg.undone) {
+            aMsg.undone = true;
+            putMany(aMsg.undo);
+            toast('Изменения агента отменены');
+          } else {
+            aiSheet();
+          }
+        }
+      });
+    }
+    if (ai.voice && aMsg.text) aiSpeak(aMsg.text);
+  } catch (e) {
+    const errTxt = (e && e.message === 'no_ai_key')
+      ? 'Не задан ключ Gemini в свойствах скрипта.'
+      : ('Не удалось связаться с агентом: ' + explainError(e));
+    ai.msgs.push({ role: 'model', text: errTxt, applied: [], undo: [] });
+    if ($('#sheet').dataset.kind === 'ai' && $('#sheet').classList.contains('open')) aiSheet();
+    else aiShowPill(errTxt, { autoHide: 6000 });
+  } finally {
+    ai.busy = false;
+    aiUpdateMicUi();
+  }
+}
+
+function aiSheet() {
+  aiHidePill();
+  const quick = [
+    ['Сводка дня', 'Сделай короткую сводку на сегодня: цели в работе, деньги и статус рабочего отчёта. Ничего не меняй.'],
+    ['Проверь отчёт', 'Проверь мои записи в рабочем отчёте за последние 7 дней: какие будние дни или слоты не заполнены? Ничего не меняй.'],
+    ['Цели в работе', 'Проанализируй мои цели в работе: на чём лучше сфокусироваться сегодня? Ничего не меняй.'],
+    ['Разбор денег', 'Подведи краткий итог по моим счетам и валютам. Ничего не меняй.']
+  ];
+  const logHtml = ai.msgs.length
+    ? ai.msgs.map((m, idx) => {
+        if (m.role === 'user') return '<div class="ai-msg u">' + esc(m.text) + '</div>';
+        const ops = (m.applied && m.applied.length)
+          ? '<div class="ai-ops">' + m.applied.map(x => '<span class="ai-op">✓ ' + esc(x) + '</span>').join('') + '</div>'
+          : '';
+        const undoBtn = (m.undo && m.undo.length && !m.undone)
+          ? '<button type="button" class="link" data-action="ai-undo" data-idx="' + idx + '">Отменить</button>'
+          : (m.undone ? '<span class="hint">Отменено</span>' : '');
+        const sayBtn = '<button type="button" class="link muted" data-action="ai-speak" data-text="' + esc(m.text) + '">🔊 Озвучить</button>';
+        return '<div class="ai-msg a"><div>' + esc(m.text) + '</div>' + ops + '<div class="ai-msg-foot">' + sayBtn + undoBtn + '</div></div>';
+      }).join('')
+    : '<p class="hint" style="padding:8px 2px">Скажите голосом или напишите: например, «запиши в отчёт за утро по Кривоколенному правку фасада», «поставь цель в работу» или «сделай сводку по деньгам». Изменения вносятся сразу с возможностью отмены.</p>';
+
+  openSheet('ai',
+    '<div class="ai-head">' +
+      '<h2>✦ Gemini</h2>' +
+      '<div class="ai-head-r">' +
+        '<button type="button" class="ai-voice-btn' + (ai.voice ? ' on' : '') + '" data-action="ai-toggle-voice" title="Озвучивать ответы голосом">' +
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/></svg>' +
+          '<span>' + (ai.voice ? 'Голос вкл' : 'Голос выкл') + '</span>' +
+        '</button>' +
+        (ai.msgs.length ? '<button type="button" class="icon-btn" data-action="ai-clear" title="Очистить чат" aria-label="Очистить чат">⌫</button>' : '') +
+        '<button type="button" class="icon-btn" data-action="close-sheet" aria-label="Закрыть">×</button>' +
+      '</div>' +
+    '</div>' +
+    '<div class="ai-chips">' + quick.map(q => '<button type="button" class="ai-chip" data-action="ai-quick" data-q="' + esc(q[1]) + '">' + esc(q[0]) + '</button>').join('') + '</div>' +
+    '<div class="ai-log" id="aiLog">' + logHtml + (ai.busy ? '<div class="ai-msg a"><span class="hint">Думаю…</span></div>' : '') + '</div>' +
+    '<form class="ai-bar" id="fAi" autocomplete="off">' +
+      '<input class="inp" id="aiInp" placeholder="Напишите или нажмите микрофон…" ' + (ai.busy ? 'disabled' : '') + '>' +
+      '<button type="button" class="ai-btn mic" id="sheetMic" data-action="ai-mic" aria-label="Голосовой ввод">' +
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3M9 21h6"/></svg>' +
+        '<span id="sheetMicLabel">Голос</span>' +
+      '</button>' +
+      '<button type="submit" class="ai-btn icon-only" aria-label="Отправить" ' + (ai.busy ? 'disabled' : '') + '>' +
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>' +
+      '</button>' +
+    '</form>', '#aiInp');
+  aiUpdateMicUi();
+  const log = $('#aiLog'); if (log) log.scrollTop = log.scrollHeight;
+}
 
 /* ================= Запуск ================= */
 /* Ссылки вида #setup=… (подключение) и #import=… (готовый список) */
