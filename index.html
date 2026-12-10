@@ -326,10 +326,32 @@ body.is-dragging,body.is-dragging *{cursor:grabbing !important}
 
 /* ---------- Деньги ---------- */
 .total{padding:4px 0 10px}
+.total-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
+.total-col{min-width:0}
+.total-col.proj{padding-left:12px;border-left:1px solid var(--line)}
+.total-lbl{font-size:10.5px;font-weight:600;text-transform:uppercase;letter-spacing:.09em;color:var(--muted);margin-bottom:3px}
+.total-col .big{font-size:23px;font-weight:600;letter-spacing:-.025em;line-height:1.15;overflow-wrap:anywhere}
+.total-col.proj .big{opacity:.88}
+.total-col.proj.empty-proj .big{color:var(--faint)}
+.total-delta{font-size:12px;color:var(--muted);margin-top:4px;display:flex;flex-wrap:wrap;gap:4px 8px}
+.total-delta .chip-d{display:inline-flex;align-items:center;padding:1px 7px;border-radius:999px;background:var(--surface-2);border:1px solid var(--line);font-size:11.5px;color:var(--ink)}
+.total-delta .chip-d.pot{color:var(--muted)}
+@media (max-width:420px){.total-grid{grid-template-columns:minmax(0,1fr);gap:10px}.total-col.proj{padding-left:0;padding-top:10px;border-left:0;border-top:1px solid var(--line)}}
 .money-toggle{display:flex;align-items:center;gap:6px;width:100%;background:none;border:0;border-top:1px solid var(--line);padding:10px 0 3px;color:var(--muted);font-size:13.5px;cursor:pointer;text-align:left}
 .money-toggle:hover{color:var(--ink)}
 .money-toggle svg{width:16px;height:16px;transition:transform .2s ease}
 .money-toggle[aria-expanded="true"] svg{transform:rotate(180deg)}
+.payout-bar{display:flex;align-items:center;gap:4px;border-top:1px solid var(--line);margin-top:4px}
+.payout-bar .money-toggle{border-top:0;flex:1;min-width:0;padding:10px 0 4px}
+.payout-bar .plus-btn{width:30px;height:30px}
+.payout-badge{display:inline-block;font-size:10.5px;font-weight:500;padding:1px 6px;border-radius:999px;margin-left:6px;vertical-align:1px;border:1px solid var(--line);background:var(--surface-2);color:var(--ink)}
+.payout-badge.pot{color:var(--muted);border-style:dashed;background:transparent}
+.payout-row.pot .name,.payout-row.pot .amt{opacity:.72}
+.payout-foot{font-size:12.5px;color:var(--muted);padding:6px 0 2px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.receive-box{background:var(--surface-2);border:1px solid var(--line);border-radius:var(--r-sm);padding:12px;display:grid;gap:8px}
+.receive-box h3{margin:0;font-size:13px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.06em}
+.receive-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.receive-row select{flex:1 1 160px;min-width:0}
 .money-detail{padding-top:4px}
 .scan-row,.form label.scan-row{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);color:var(--ink);font-size:15px;cursor:pointer}
 .scan-row:last-child{border-bottom:0}
@@ -553,6 +575,8 @@ select.inp{appearance:auto}
       </div>
       <div id="totals"></div>
       <div id="accounts"></div>
+      <div id="payoutsBar"></div>
+      <div id="payouts"></div>
     </section>
     </div>
   </div>
@@ -591,7 +615,7 @@ select.inp{appearance:auto}
 /* ================= Справочники ================= */
 const CURRENCIES = { RUB: '₽', EUR: '€', USD: '$', TRY: '₺', CNY: '¥', GBP: '£' };
 const CUR_NAMES = { RUB: 'Рубли', EUR: 'Евро', USD: 'Доллары', TRY: 'Лиры', CNY: 'Юани', GBP: 'Фунты' };
-const KINDS = ['group', 'item', 'account', 'settings', 'task', 'goal', 'tx', 'log', 'project'];
+const KINDS = ['group', 'item', 'account', 'payout', 'settings', 'task', 'goal', 'tx', 'log', 'project'];
 const MONTHS_GEN = ['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'];
 const WEEKDAYS = ['Воскресенье','Понедельник','Вторник','Среда','Четверг','Пятница','Суббота'];
 const LS_DATA = 'organizer.data.v2';
@@ -793,13 +817,13 @@ function loadUi() {
   try { const u = JSON.parse(localStorage.getItem(LS_UI) || 'null'); if (u) return u; } catch (e) {}
   return {};
 }
-function saveUi() { try { localStorage.setItem(LS_UI, JSON.stringify({ mode: ui.mode, moneyOpen: ui.moneyOpen })); } catch (e) {} }
+function saveUi() { try { localStorage.setItem(LS_UI, JSON.stringify({ mode: ui.mode, moneyOpen: ui.moneyOpen, payoutsOpen: ui.payoutsOpen })); } catch (e) {} }
 
 let state = loadState();
 let cfg = loadCfg();
 let lastU = 0;
 const savedUi = loadUi();
-const ui = { mode: savedUi.mode === 'focus' ? 'focus' : 'all', moneyOpen: !!savedUi.moneyOpen, adding: null };
+const ui = { mode: savedUi.mode === 'focus' ? 'focus' : 'all', moneyOpen: !!savedUi.moneyOpen, payoutsOpen: !!savedUi.payoutsOpen, adding: null };
 
 /* ================= Курсы валют ================= */
 /* fx.toRub[c] — сколько рублей стоит 1 единица валюты c */
@@ -895,6 +919,7 @@ const itemKey = it => (typeof it.order === 'number' ? it.order : 1e7 + (it.creat
 const byItemOrder = (a, b) => itemKey(a) - itemKey(b);
 const groups = () => live('group').sort(byOrder);
 const accounts = () => live('account').sort(byOrder);
+const payouts = () => live('payout').sort(byOrder);
 const nextOrder = kind => live(kind).reduce((m, r) => Math.max(m, r.order || 0), 0) + 1;
 
 function nextU() { let t = Date.now(); if (t <= lastU) t = lastU + 1; lastU = t; return t; }
@@ -1159,6 +1184,33 @@ function totals() {
   });
   return { by, base, sum, missing };
 }
+function payoutTotals() {
+  const base = settings().base || 'RUB';
+  const cBy = {}, pBy = {};
+  let cSum = 0, pSum = 0, cCnt = 0, pCnt = 0;
+  const missing = [];
+  payouts().forEach(p => {
+    const c = p.cur || 'RUB';
+    const amt = Number(p.amount) || 0;
+    const confirmed = p.confirmed !== false;
+    if (confirmed) { cBy[c] = (cBy[c] || 0) + amt; cCnt++; }
+    else { pBy[c] = (pBy[c] || 0) + amt; pCnt++; }
+  });
+  Object.keys(cBy).forEach(c => {
+    const r = rateTo(c, base);
+    if (r > 0) cSum += cBy[c] * r; else if (!missing.includes(c)) missing.push(c);
+  });
+  Object.keys(pBy).forEach(c => {
+    const r = rateTo(c, base);
+    if (r > 0) pSum += pBy[c] * r; else if (!missing.includes(c)) missing.push(c);
+  });
+  return { base, cBy, pBy, cSum, pSum, cCnt, pCnt, totalCnt: cCnt + pCnt, missing };
+}
+function fmtShortDate(s) {
+  if (!s || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return '';
+  const p = s.split('-').map(Number);
+  return p[2] + ' ' + MONTHS_GEN[p[1] - 1];
+}
 
 /* ================= Отрисовка ================= */
 function captureFocus() {
@@ -1360,46 +1412,119 @@ function logSheet(id) {
 
 function renderMoney() {
   const accs = accounts();
-  if (!accs.length) {
-    $('#totals').innerHTML = '';
-    $('#accounts').hidden = false;
-    $('#accounts').innerHTML = '<div class="empty">Добавьте счета кнопкой + : где и сколько лежит. Например, «Карта», «Наличные», «Вклад».</div>';
-    return;
-  }
+  const pays = payouts();
   const t = totals();
+  const pt = payoutTotals();
   const curs = Object.keys(t.by);
-  let big, sub = '', hint = '';
-  if (!t.missing.length) {
-    big = fmtMoney(Math.round(t.sum), t.base);
-    if (curs.length > 1) sub = curs.map(c => '<span class="num">' + fmtMoney(t.by[c], c) + '</span>').join('');
-  } else {
-    big = curs.length === 1 ? fmtMoney(t.by[curs[0]], curs[0]) : '';
-    sub = curs.length > 1 ? curs.map(c => '<span class="num">' + fmtMoney(t.by[c], c) + '</span>').join('') : '';
-    if (curs.length > 1) {
-      hint = autoRates()
-        ? '<div class="hint">' + (fxLoading ? 'Загружаю курсы…' : 'Нет курса ' + t.missing.map(c => CURRENCIES[c] || c).join(', ') + '. <button type="button" class="link" data-action="refresh-fx">Загрузить</button>') + '</div>'
-        : '<div class="hint">Чтобы видеть общий итог, укажите курс ' + t.missing.map(c => CURRENCIES[c] || c).join(', ') + ' в <button type="button" class="link" data-action="open-settings">настройках</button>.</div>';
+  const allMissing = t.missing.concat(pt.missing.filter(c => !t.missing.includes(c)));
+
+  let big = '', sub = '', hint = '';
+  if (accs.length) {
+    if (!t.missing.length) {
+      big = fmtMoney(Math.round(t.sum), t.base);
+      if (curs.length > 1) sub = curs.map(c => '<span class="num">' + fmtMoney(t.by[c], c) + '</span>').join('');
+    } else {
+      big = curs.length === 1 ? fmtMoney(t.by[curs[0]], curs[0]) : '';
+      sub = curs.length > 1 ? curs.map(c => '<span class="num">' + fmtMoney(t.by[c], c) + '</span>').join('') : '';
     }
+  } else {
+    big = fmtMoney(0, t.base);
   }
-  const foreign = curs.filter(c => c !== t.base);
-  if (!t.missing.length && foreign.length) {
+
+  const allForeign = Object.keys(Object.assign({}, t.by, pt.cBy, pt.pBy)).filter(c => c !== t.base);
+  if (allMissing.length && (curs.length > 1 || pays.length)) {
+    hint = autoRates()
+      ? '<div class="hint">' + (fxLoading ? 'Загружаю курсы…' : 'Нет курса ' + allMissing.map(c => CURRENCIES[c] || c).join(', ') + '. <button type="button" class="link" data-action="refresh-fx">Загрузить</button>') + '</div>'
+      : '<div class="hint">Чтобы видеть общий итог, укажите курс ' + allMissing.map(c => CURRENCIES[c] || c).join(', ') + ' в <button type="button" class="link" data-action="open-settings">настройках</button>.</div>';
+  }
+  if (!allMissing.length && allForeign.length) {
     hint += '<div class="hint">' + (autoRates() ? 'Курс ' + (fx ? fx.source : '') + (fxDateText() ? ' на ' + fxDateText() : '') : 'Ваш курс') + ': ' +
-      foreign.map(c => '<span class="num">1 ' + (CURRENCIES[c] || c) + ' = ' + nf4.format(rateTo(c, t.base)) + ' ' + CURRENCIES[t.base] + '</span>').join(' · ') + '</div>';
+      allForeign.map(c => '<span class="num">1 ' + (CURRENCIES[c] || c) + ' = ' + nf4.format(rateTo(c, t.base)) + ' ' + CURRENCIES[t.base] + '</span>').join(' · ') + '</div>';
   }
-  $('#totals').innerHTML = '<div class="total">' +
-    (big ? '<div class="big num">' + (t.missing.length || curs.length === 1 ? '' : '≈ ') + big + '</div>' : '<div class="sub" style="font-size:16px;color:var(--ink)">' + sub + '</div>' + hint) +
+
+  const approx = allMissing.length || (allForeign.length === 0) ? '' : '≈ ';
+  const nowVal = big ? '<div class="big num">' + (t.missing.length || curs.length <= 1 ? '' : '≈ ') + big + '</div>' : '<div class="sub" style="font-size:16px;color:var(--ink)">' + sub + '</div>';
+  const hasConfirmed = pt.cCnt > 0;
+  const projSum = Math.round((t.missing.length ? 0 : t.sum) + pt.cSum);
+  const projVal = !allMissing.length && (accs.length || hasConfirmed)
+    ? '<div class="big num">' + (hasConfirmed ? approx + fmtMoney(projSum, t.base) : (accs.length ? (curs.length <= 1 ? '' : '≈ ') + big : '—')) + '</div>'
+    : '<div class="big num">—</div>';
+  const deltaChips = [];
+  if (hasConfirmed && !pt.missing.length) deltaChips.push('<span class="chip-d num">+' + fmtMoney(Math.round(pt.cSum), t.base) + ' точно</span>');
+  else if (hasConfirmed) deltaChips.push('<span class="chip-d">' + pt.cCnt + ' ' + plural(pt.cCnt, ['выплата', 'выплаты', 'выплат']) + '</span>');
+  if (pt.pCnt > 0 && !pt.missing.length) deltaChips.push('<span class="chip-d pot num">+' + fmtMoney(Math.round(pt.pSum), t.base) + ' потенц.</span>');
+
+  $('#totals').innerHTML =
+    '<div class="total">' +
+      '<div class="total-grid">' +
+        '<div class="total-col">' +
+          '<div class="total-lbl">Сейчас</div>' + nowVal +
+        '</div>' +
+        '<div class="total-col proj' + (hasConfirmed ? '' : ' empty-proj') + '">' +
+          '<div class="total-lbl">С учётом выплат</div>' + projVal +
+          (deltaChips.length ? '<div class="total-delta">' + deltaChips.join('') + '</div>' : '<div class="total-delta"><span>выплат пока нет</span></div>') +
+        '</div>' +
+      '</div>' +
+      (!big ? hint : '') +
     '</div>' +
-    '<button type="button" class="money-toggle" data-action="money-toggle" aria-expanded="' + ui.moneyOpen + '" aria-controls="accounts">' +
-      '<span>Где лежит · ' + accs.length + ' ' + plural(accs.length, ['счёт', 'счёта', 'счетов']) + '</span>' + ICON.chevron + '</button>';
-  const rows = accs.map(a => {
-    const n = Number(a.amount) || 0;
-    return '<div class="swipe" data-kind="account" data-id="' + esc(a.id) + '">' + swipeAct(a.id) + '<div class="acc swipe-row" data-action="edit-account" data-id="' + esc(a.id) + '" role="button" tabindex="0">' +
-      '<div class="name">' + esc(a.name) + (a.note ? '<span class="note">' + esc(a.note) + '</span>' : '') + '</div>' +
-      '<div class="amt num' + (n < 0 ? ' neg' : '') + '">' + fmtMoney(n, a.cur || 'RUB') + (a.at && Date.now() - a.at >= 7 * 86400000 ? '<span class="when">обновлено ' + ago(a.at) + '</span>' : '') + '</div>' +
-    '</div></div>';
-  }).join('');
-  $('#accounts').hidden = !ui.moneyOpen;
-  $('#accounts').innerHTML = '<div class="money-detail">' + (big && sub ? '<div class="sub">' + sub + '</div>' : '') + (big ? hint : '') + rows + '</div>';
+    (accs.length
+      ? '<button type="button" class="money-toggle" data-action="money-toggle" aria-expanded="' + ui.moneyOpen + '" aria-controls="accounts">' +
+          '<span>Где лежит · ' + accs.length + ' ' + plural(accs.length, ['счёт', 'счёта', 'счетов']) + '</span>' + ICON.chevron + '</button>'
+      : '');
+
+  if (accs.length) {
+    const rows = accs.map(a => {
+      const n = Number(a.amount) || 0;
+      return '<div class="swipe" data-kind="account" data-id="' + esc(a.id) + '">' + swipeAct(a.id) + '<div class="acc swipe-row" data-action="edit-account" data-id="' + esc(a.id) + '" role="button" tabindex="0">' +
+        '<div class="name">' + esc(a.name) + (a.note ? '<span class="note">' + esc(a.note) + '</span>' : '') + '</div>' +
+        '<div class="amt num' + (n < 0 ? ' neg' : '') + '">' + fmtMoney(n, a.cur || 'RUB') + (a.at && Date.now() - a.at >= 7 * 86400000 ? '<span class="when">обновлено ' + ago(a.at) + '</span>' : '') + '</div>' +
+      '</div></div>';
+    }).join('');
+    $('#accounts').hidden = !ui.moneyOpen;
+    $('#accounts').innerHTML = '<div class="money-detail">' + (big && sub ? '<div class="sub">' + sub + '</div>' : '') + (big ? hint : '') + rows + '</div>';
+  } else {
+    $('#accounts').hidden = false;
+    $('#accounts').innerHTML = '<div class="empty">Добавьте счета кнопкой + вверху: где и сколько лежит.</div>';
+  }
+
+  // Внутренний раздел «Будущие выплаты»
+  const pSummary = pays.length
+    ? (' · ' + pays.length + (pt.cCnt && !pt.missing.length ? ' · +' + fmtMoney(Math.round(pt.cSum), t.base) : ''))
+    : '';
+  $('#payoutsBar').innerHTML =
+    '<div class="payout-bar">' +
+      '<button type="button" class="money-toggle" data-action="payouts-toggle" aria-expanded="' + ui.payoutsOpen + '" aria-controls="payouts">' +
+        '<span>Будущие выплаты' + pSummary + '</span>' + ICON.chevron +
+      '</button>' +
+      '<button type="button" class="plus-btn" data-action="new-payout" aria-label="Добавить будущую выплату" title="Добавить выплату">' + ICON.plus + '</button>' +
+    '</div>';
+
+  $('#payouts').hidden = !ui.payoutsOpen;
+  if (!pays.length) {
+    $('#payouts').innerHTML = '<div class="empty" style="padding:6px 0 4px">Пока пусто. Нажмите + справа, чтобы добавить позицию по работе и ожидаемую выплату.</div>';
+  } else {
+    const pRows = pays.map(p => {
+      const n = Number(p.amount) || 0;
+      const conf = p.confirmed !== false;
+      const meta = [p.due ? 'ожидается ' + fmtShortDate(p.due) : '', p.note || ''].filter(Boolean).join(' · ');
+      return '<div class="swipe" data-kind="payout" data-id="' + esc(p.id) + '">' + swipeAct(p.id) +
+        '<div class="acc swipe-row payout-row' + (conf ? '' : ' pot') + '" data-action="edit-payout" data-id="' + esc(p.id) + '" role="button" tabindex="0">' +
+          '<div class="name">' + esc(p.title) +
+            '<span class="payout-badge' + (conf ? '' : ' pot') + '">' + (conf ? 'точно' : 'потенц.') + '</span>' +
+            (meta ? '<span class="note">' + esc(meta) + '</span>' : '') +
+          '</div>' +
+          '<div class="amt num">+' + fmtMoney(n, p.cur || 'RUB') + '</div>' +
+        '</div></div>';
+    }).join('');
+    let foot = '';
+    if (!pt.missing.length && (pt.cCnt || pt.pCnt)) {
+      const parts = [];
+      if (pt.cCnt) parts.push('Точно (в итоге): <span class="num">+' + fmtMoney(Math.round(pt.cSum), t.base) + '</span>');
+      if (pt.pCnt) parts.push('Потенциально: <span class="num">+' + fmtMoney(Math.round(pt.pSum), t.base) + '</span>');
+      foot = '<div class="payout-foot">' + parts.join('<span>·</span>') + '</div>';
+    }
+    $('#payouts').innerHTML = '<div class="money-detail">' + pRows + foot + '</div>';
+  }
 }
 
 /* ================= Суммы со скриншота ================= */
@@ -1691,6 +1816,35 @@ function accountSheet(id) {
     '</form>', id ? '#fAmount' : '#fName');
 }
 
+function payoutSheet(id) {
+  const lastCur = (payouts().slice(-1)[0] || accounts().slice(-1)[0] || {}).cur || settings().base || 'RUB';
+  const p = id ? getRec(id) : { title: '', amount: '', cur: lastCur, confirmed: true, due: '', note: '' };
+  if (!p) return;
+  const accs = accounts();
+  const sameCurAcc = accs.find(a => (a.cur || 'RUB') === (p.cur || 'RUB')) || accs[0];
+  openSheet('payout',
+    '<h2>' + (id ? 'Будущая выплата' : 'Новая выплата') + '</h2>' +
+    '<form class="form" id="fPayout" data-id="' + esc(id || '') + '" autocomplete="off">' +
+      '<label>Позиция по работе / за что выплата<input class="inp" id="fPTitle" required placeholder="Например: Кривоколенный — этап АГР" value="' + esc(p.title) + '"></label>' +
+      '<div class="row2"><label>Сумма<input class="inp num" id="fPAmount" inputmode="decimal" required placeholder="150000" value="' + esc(p.amount) + '"></label>' +
+      '<label>Валюта<select class="inp" id="fPCur">' + curOptions(p.cur || 'RUB') + '</select></label></div>' +
+      '<p class="hint">Можно считать прямо в поле: <code>3*50000</code> или <code>120000+30000</code>.</p>' +
+      '<label class="check-line"><input type="checkbox" id="fPConfirmed"' + (p.confirmed !== false ? ' checked' : '') + '> Точно за проделанную работу (входит в итог «С учётом выплат»)</label>' +
+      '<label>Когда ожидается<input class="inp" type="date" id="fPDue" value="' + esc(p.due || '') + '"></label>' +
+      '<label>Заметка<input class="inp" id="fPNote" placeholder="Этап, заказчик, комментарий…" value="' + esc(p.note || '') + '"></label>' +
+      (id ? '<div class="actions start"><button type="button" class="btn sm" data-action="payout-up" data-id="' + esc(id) + '">↑ Выше</button><button type="button" class="btn sm" data-action="payout-down" data-id="' + esc(id) + '">↓ Ниже</button></div>' : '') +
+      (id && accs.length
+        ? '<div class="receive-box"><h3>Выплата пришла?</h3>' +
+            '<div class="receive-row">' +
+              '<select class="inp" id="fReceiveAcc">' + accs.map(a => '<option value="' + esc(a.id) + '"' + (sameCurAcc && sameCurAcc.id === a.id ? ' selected' : '') + '>' + esc(a.name) + ' (' + (CURRENCIES[a.cur || 'RUB'] || a.cur || 'RUB') + ')</option>').join('') + '</select>' +
+              '<button type="button" class="btn primary sm" data-action="receive-payout" data-id="' + esc(id) + '">Зачислить на счёт</button>' +
+            '</div>' +
+          '</div>'
+        : '') +
+      actionsHtml('delete-payout', id) +
+    '</form>', id ? '#fPAmount' : '#fPTitle');
+}
+
 function archiveSheet() {
   const list = archivedItems().sort((a, b) => (b.archivedAt || b.doneAt || 0) - (a.archivedAt || a.doneAt || 0));
   if (!list.length) { closeSheet(); return; }
@@ -1732,7 +1886,7 @@ function settingsSheet() {
   const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
   const s = settings();
   const base = s.base || 'RUB';
-  const used = Object.keys(totals().by).filter(c => c !== base);
+  const used = Object.keys(Object.assign({}, totals().by, payoutTotals().cBy, payoutTotals().pBy)).filter(c => c !== base);
   const rates = s.rates || {};
   openSheet('settings',
     '<h2>Настройки</h2>' +
@@ -1829,12 +1983,14 @@ document.addEventListener('click', e => {
       break;
     case 'scan': { const inp = $('#scanFile'); inp.value = ''; inp.click(); break; }
     case 'money-toggle': ui.moneyOpen = !ui.moneyOpen; saveUi(); render(); break;
+    case 'payouts-toggle': ui.payoutsOpen = !ui.payoutsOpen; saveUi(); render(); break;
     case 'swipe-del': {
       const r = getRec(id);
       closeSwipe();
       if (!r) break;
       if (r.kind === 'item') archiveItem(id);
       else if (r.kind === 'log') withUndo([id], 'Запись удалена', () => delRec(id));
+      else if (r.kind === 'payout') withUndo([id], 'Выплата «' + r.title + '» удалена', () => delRec(id));
       else withUndo([id], 'Счёт «' + r.name + '» удалён', () => delRec(id));
       break;
     }
@@ -1884,6 +2040,29 @@ document.addEventListener('click', e => {
     case 'edit-account': accountSheet(id); break;
     case 'acc-up': case 'acc-down': moveRec(id, a === 'acc-up' ? -1 : 1, accounts()); break;
     case 'delete-account': closeSheet(); withUndo([id], 'Счёт удалён', () => delRec(id)); break;
+
+    case 'new-payout': payoutSheet(null); break;
+    case 'edit-payout': payoutSheet(id); break;
+    case 'payout-up': case 'payout-down': moveRec(id, a === 'payout-up' ? -1 : 1, payouts()); break;
+    case 'delete-payout': closeSheet(); withUndo([id], 'Выплата удалена', () => delRec(id)); break;
+    case 'receive-payout': {
+      const p = getRec(id);
+      const sel = $('#fReceiveAcc');
+      const acc = sel && getRec(sel.value);
+      if (!p || !acc) break;
+      let addAmt = Number(p.amount) || 0;
+      const pCur = p.cur || 'RUB', aCur = acc.cur || 'RUB';
+      if (pCur !== aCur) {
+        const r = rateTo(pCur, aCur);
+        if (r > 0) addAmt = Math.round(addAmt * r * 100) / 100;
+      }
+      const nextAmt = Math.round(((Number(acc.amount) || 0) + addAmt) * 100) / 100;
+      closeSheet();
+      withUndo([p.id, acc.id], 'Зачислено +' + fmtMoney(addAmt, aCur) + ' на «' + acc.name + '»', () => {
+        putMany([[p.id, null], [acc.id, Object.assign({}, acc, { amount: nextAmt, at: Date.now() })]]);
+      });
+      break;
+    }
 
     case 'close-sheet': closeSheet(); break;
     case 'open-settings': settingsSheet(); break;
@@ -2135,6 +2314,27 @@ document.addEventListener('submit', e => {
     closeSheet();
     if (ex) setRec(Object.assign({}, ex, body, { at: ex.amount !== amount || ex.cur !== body.cur ? Date.now() : (ex.at || Date.now()) }));
     else setRec(Object.assign({ id: newId('a'), kind: 'account', order: nextOrder('account'), createdAt: Date.now(), at: Date.now() }, body));
+    return;
+  }
+
+  if (f.id === 'fPayout') {
+    const title = $('#fPTitle').value.trim(); if (!title) return;
+    const amount = evalAmount($('#fPAmount').value);
+    if (amount === null || amount <= 0) { $('#fPAmount').classList.add('err'); $('#fPAmount').focus(); toast('Введите сумму больше нуля'); return; }
+    const id = f.dataset.id;
+    const ex = id && getRec(id);
+    const body = {
+      title,
+      amount,
+      cur: $('#fPCur').value,
+      confirmed: $('#fPConfirmed').checked,
+      due: $('#fPDue').value,
+      note: $('#fPNote').value.trim()
+    };
+    closeSheet();
+    if (!ui.payoutsOpen) { ui.payoutsOpen = true; saveUi(); }
+    if (ex) setRec(Object.assign({}, ex, body));
+    else setRec(Object.assign({ id: newId('py'), kind: 'payout', order: nextOrder('payout'), createdAt: Date.now() }, body));
     return;
   }
 
@@ -2663,7 +2863,7 @@ function aiSheet() {
     ['Сводка дня', 'Сделай короткую сводку на сегодня: цели в работе, деньги и статус рабочего отчёта. Ничего не меняй.'],
     ['Проверь отчёт', 'Проверь мои записи в рабочем отчёте за последние 7 дней: какие будние дни или слоты не заполнены? Ничего не меняй.'],
     ['Цели в работе', 'Проанализируй мои цели в работе: на чём лучше сфокусироваться сегодня? Ничего не меняй.'],
-    ['Разбор денег', 'Подведи краткий итог по моим счетам и валютам. Ничего не меняй.']
+    ['Разбор денег', 'Подведи краткий итог по моим счетам, валютам и будущим выплатам. Ничего не меняй.']
   ];
   const logHtml = ai.msgs.length
     ? ai.msgs.map((m, idx) => {

@@ -26,7 +26,7 @@ const FOLDER_NAME = 'Органайзер';
 const FILE_NAME = 'organizer-data.json';
 const INBOX_PREFIX = 'organizer-inbox';
 const TOMBSTONE_TTL_DAYS = 180; // сколько дней помнить об удалённых записях
-const KINDS = ['group', 'item', 'account', 'settings', 'task', 'goal', 'tx', 'log', 'project'];
+const KINDS = ['group', 'item', 'account', 'payout', 'settings', 'task', 'goal', 'tx', 'log', 'project'];
 
 // --- Таймшит ---
 const TS_FOLDER = 'Таймшиты';               // папка внутри «Органайзер» для рабочих Google-таблиц
@@ -679,6 +679,9 @@ function buildAiContext_(db, todayYmd, nowTime) {
   const accounts = recs.filter(function (r) { return r.kind === 'account'; })
     .sort(function (a, b) { return (a.order || 0) - (b.order || 0); })
     .map(function (a) { return { id: a.id, name: a.name, amount: Number(a.amount) || 0, cur: a.cur || 'RUB', note: a.note || '' }; });
+  const payouts = recs.filter(function (r) { return r.kind === 'payout'; })
+    .sort(function (a, b) { return (a.order || 0) - (b.order || 0); })
+    .map(function (p) { return { id: p.id, title: p.title || '', amount: Number(p.amount) || 0, cur: p.cur || 'RUB', confirmed: p.confirmed !== false, due: p.due || '', note: p.note || '' }; });
   const projects = recs.filter(function (r) { return r.kind === 'project'; })
     .map(function (p) { return { id: p.id, code: p.code || '', name: p.name || '' }; });
   const cutoffDate = new Date(parseYmd_(todayYmd).getTime() - 21 * 86400000);
@@ -697,6 +700,7 @@ function buildAiContext_(db, todayYmd, nowTime) {
     groups: groups,
     goals: items,
     accounts: accounts,
+    payouts: payouts,
     projects: projects,
     recentLogs: logs
   };
@@ -892,6 +896,78 @@ function applyAiOps_(db, ops, weeks, todayYmd) {
       rec.at = now;
       saveRec(rec);
       applied.push('Счёт «' + rec.name + '»: ' + fmt_(rec.amount) + ' ' + (rec.cur || 'RUB'));
+    } else if (type === 'add_payout') {
+      const title = String(op.title || '').trim();
+      const amount = Number(op.amount);
+      if (!title || !isFinite(amount)) return;
+      const cur = String(op.cur || 'RUB').toUpperCase();
+      const confirmed = op.confirmed !== false;
+      const due = /^\d{4}-\d{2}-\d{2}$/.test(String(op.due || '')) ? String(op.due) : '';
+      const rec = {
+        id: aiNewId_('py'),
+        kind: 'payout',
+        title: title,
+        amount: Math.round(amount * 100) / 100,
+        cur: cur,
+        confirmed: confirmed,
+        due: due,
+        note: String(op.note || '').trim(),
+        order: nextOrd('payout'),
+        createdAt: now + seq
+      };
+      saveRec(rec);
+      applied.push('Выплата «' + title + '»: +' + fmt_(rec.amount) + ' ' + cur + (confirmed ? ' (точно)' : ' (потенц.)'));
+    } else if (type === 'update_payout') {
+      let ex = op.id && db.records[op.id];
+      if ((!ex || ex.del || ex.kind !== 'payout') && op.title) {
+        const n = aiNorm_(op.title);
+        ex = liveOf('payout').filter(function (p) { return aiNorm_(p.title) === n || aiNorm_(p.title).indexOf(n) >= 0; })[0];
+      }
+      if (!ex || ex.del || ex.kind !== 'payout') return;
+      const rec = JSON.parse(JSON.stringify(ex));
+      if (op.title != null && String(op.title).trim()) rec.title = String(op.title).trim();
+      if (op.amount != null && isFinite(Number(op.amount))) rec.amount = Math.round(Number(op.amount) * 100) / 100;
+      if (op.cur) rec.cur = String(op.cur).toUpperCase();
+      if (typeof op.confirmed === 'boolean') rec.confirmed = op.confirmed;
+      if (op.due != null) rec.due = /^\d{4}-\d{2}-\d{2}$/.test(String(op.due)) ? String(op.due) : '';
+      if (op.note != null) rec.note = String(op.note).trim();
+      saveRec(rec);
+      applied.push('Обновлена выплата «' + rec.title + '»: ' + fmt_(rec.amount) + ' ' + (rec.cur || 'RUB'));
+    } else if (type === 'delete_payout') {
+      let ex = op.id && db.records[op.id];
+      if ((!ex || ex.del || ex.kind !== 'payout') && op.title) {
+        const n = aiNorm_(op.title);
+        ex = liveOf('payout').filter(function (p) { return aiNorm_(p.title) === n || aiNorm_(p.title).indexOf(n) >= 0; })[0];
+      }
+      if (!ex || ex.del || ex.kind !== 'payout') return;
+      remember(ex.id);
+      db.rev += 1;
+      db.records[ex.id] = { id: ex.id, kind: 'payout', del: true, u: stamp(ex.id), rv: db.rev };
+      applied.push('Удалена выплата «' + (ex.title || '') + '»');
+    } else if (type === 'receive_payout') {
+      let ex = op.id && db.records[op.id];
+      if ((!ex || ex.del || ex.kind !== 'payout') && op.title) {
+        const n = aiNorm_(op.title);
+        ex = liveOf('payout').filter(function (p) { return aiNorm_(p.title) === n || aiNorm_(p.title).indexOf(n) >= 0; })[0];
+      }
+      if (!ex || ex.del || ex.kind !== 'payout') return;
+      let acc = op.accountId && db.records[op.accountId];
+      if ((!acc || acc.del || acc.kind !== 'account') && op.accountName) {
+        const n = aiNorm_(op.accountName);
+        acc = liveOf('account').filter(function (a) { return aiNorm_(a.name) === n || aiNorm_(a.name).indexOf(n) >= 0; })[0];
+      }
+      remember(ex.id);
+      db.rev += 1;
+      db.records[ex.id] = { id: ex.id, kind: 'payout', del: true, u: stamp(ex.id), rv: db.rev };
+      if (acc && !acc.del && acc.kind === 'account') {
+        const rec = JSON.parse(JSON.stringify(acc));
+        rec.amount = Math.round(((Number(rec.amount) || 0) + (Number(ex.amount) || 0)) * 100) / 100;
+        rec.at = now;
+        saveRec(rec);
+        applied.push('Зачислено «' + ex.title + '» (+' + fmt_(ex.amount) + ') на «' + rec.name + '»');
+      } else {
+        applied.push('Отмечена полученной выплата «' + ex.title + '»');
+      }
     } else if (type === 'add_project') {
       const name = String(op.name || '').trim();
       if (!name) return;
@@ -938,6 +1014,10 @@ function handleAi_(req) {
       '- {"op":"delete_log","id":"id записи"}',
       '- {"op":"add_account","name":"название","amount":10000,"cur":"RUB","note":""}',
       '- {"op":"update_account","id":"id счёта","name":"название","amount":95000} ИЛИ {"op":"update_account","id":"id счёта","delta":-5000} (используй amount если назван новый остаток, delta если «потратил/прибавил/перевёл»)',
+      '- {"op":"add_payout","title":"позиция по работе / за что выплата","amount":150000,"cur":"RUB","confirmed":true,"due":"YYYY-MM-DD или пусто","note":""} (confirmed: true — точно за проделанную работу, идёт в итог «с выплатами»; false — потенциальная)',
+      '- {"op":"update_payout","id":"id выплаты","title":"...","amount":150000,"confirmed":true/false,"due":"...","note":"..."}',
+      '- {"op":"delete_payout","id":"id выплаты"}',
+      '- {"op":"receive_payout","id":"id выплаты","accountId":"id счёта","accountName":"название счёта"} (когда выплата пришла — удаляет из ожидаемых и прибавляет сумму на счёт)',
       '- {"op":"add_project","code":"DBTOO...","name":"Название"}',
       'Правила:',
       '1) Всегда используй реальные id из контекста, если обновляешь/архивируешь существующую запись.',
