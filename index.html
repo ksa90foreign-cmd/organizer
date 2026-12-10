@@ -337,6 +337,12 @@ body.is-dragging,body.is-dragging *{cursor:grabbing !important}
 .total-delta .chip-d{display:inline-flex;align-items:center;padding:1px 7px;border-radius:999px;background:var(--surface-2);border:1px solid var(--line);font-size:11.5px;color:var(--ink)}
 .total-delta .chip-d.pot{color:var(--muted)}
 @media (max-width:420px){.total-grid{grid-template-columns:minmax(0,1fr);gap:10px}.total-col.proj{padding-left:0;padding-top:10px;border-left:0;border-top:1px solid var(--line)}}
+.total-fixed{margin-top:11px;padding-top:10px;border-top:1px solid var(--line);display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.total-fixed .tf-l{min-width:0}
+.total-fixed .big{font-size:19px;font-weight:600;letter-spacing:-.02em;line-height:1.15}
+.total-fixed.empty-fix .big{color:var(--faint)}
+.total-fixed .tf-r{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.total-fixed .chip-d{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;background:var(--surface-2);border:1px solid var(--line);font-size:11.5px;color:var(--muted)}
 .money-toggle{display:flex;align-items:center;gap:6px;width:100%;background:none;border:0;border-top:1px solid var(--line);padding:10px 0 3px;color:var(--muted);font-size:13.5px;cursor:pointer;text-align:left}
 .money-toggle:hover{color:var(--ink)}
 .money-toggle svg{width:16px;height:16px;transition:transform .2s ease}
@@ -577,6 +583,8 @@ select.inp{appearance:auto}
       <div id="accounts"></div>
       <div id="payoutsBar"></div>
       <div id="payouts"></div>
+      <div id="expensesBar"></div>
+      <div id="expenses"></div>
     </section>
     </div>
   </div>
@@ -615,7 +623,7 @@ select.inp{appearance:auto}
 /* ================= Справочники ================= */
 const CURRENCIES = { RUB: '₽', EUR: '€', USD: '$', TRY: '₺', CNY: '¥', GBP: '£' };
 const CUR_NAMES = { RUB: 'Рубли', EUR: 'Евро', USD: 'Доллары', TRY: 'Лиры', CNY: 'Юани', GBP: 'Фунты' };
-const KINDS = ['group', 'item', 'account', 'payout', 'settings', 'task', 'goal', 'tx', 'log', 'project'];
+const KINDS = ['group', 'item', 'account', 'payout', 'expense', 'settings', 'task', 'goal', 'tx', 'log', 'project'];
 const MONTHS_GEN = ['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'];
 const WEEKDAYS = ['Воскресенье','Понедельник','Вторник','Среда','Четверг','Пятница','Суббота'];
 const LS_DATA = 'organizer.data.v2';
@@ -817,13 +825,13 @@ function loadUi() {
   try { const u = JSON.parse(localStorage.getItem(LS_UI) || 'null'); if (u) return u; } catch (e) {}
   return {};
 }
-function saveUi() { try { localStorage.setItem(LS_UI, JSON.stringify({ mode: ui.mode, moneyOpen: ui.moneyOpen, payoutsOpen: ui.payoutsOpen })); } catch (e) {} }
+function saveUi() { try { localStorage.setItem(LS_UI, JSON.stringify({ mode: ui.mode, moneyOpen: ui.moneyOpen, payoutsOpen: ui.payoutsOpen, expensesOpen: ui.expensesOpen })); } catch (e) {} }
 
 let state = loadState();
 let cfg = loadCfg();
 let lastU = 0;
 const savedUi = loadUi();
-const ui = { mode: savedUi.mode === 'focus' ? 'focus' : 'all', moneyOpen: !!savedUi.moneyOpen, payoutsOpen: !!savedUi.payoutsOpen, adding: null };
+const ui = { mode: savedUi.mode === 'focus' ? 'focus' : 'all', moneyOpen: !!savedUi.moneyOpen, payoutsOpen: !!savedUi.payoutsOpen, expensesOpen: !!savedUi.expensesOpen, adding: null };
 
 /* ================= Курсы валют ================= */
 /* fx.toRub[c] — сколько рублей стоит 1 единица валюты c */
@@ -920,6 +928,7 @@ const byItemOrder = (a, b) => itemKey(a) - itemKey(b);
 const groups = () => live('group').sort(byOrder);
 const accounts = () => live('account').sort(byOrder);
 const payouts = () => live('payout').sort(byOrder);
+const expenses = () => live('expense').sort(byOrder);
 const nextOrder = kind => live(kind).reduce((m, r) => Math.max(m, r.order || 0), 0) + 1;
 
 function nextU() { let t = Date.now(); if (t <= lastU) t = lastU + 1; lastU = t; return t; }
@@ -1206,6 +1215,23 @@ function payoutTotals() {
   });
   return { base, cBy, pBy, cSum, pSum, cCnt, pCnt, totalCnt: cCnt + pCnt, missing };
 }
+function expenseTotals() {
+  const base = settings().base || 'RUB';
+  const by = {};
+  let sum = 0, cnt = 0;
+  const missing = [];
+  expenses().forEach(e => {
+    const c = e.cur || 'RUB';
+    const amt = Number(e.amount) || 0;
+    by[c] = (by[c] || 0) + amt;
+    cnt++;
+  });
+  Object.keys(by).forEach(c => {
+    const r = rateTo(c, base);
+    if (r > 0) sum += by[c] * r; else missing.push(c);
+  });
+  return { base, by, sum, cnt, missing };
+}
 function fmtShortDate(s) {
   if (!s || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return '';
   const p = s.split('-').map(Number);
@@ -1413,10 +1439,12 @@ function logSheet(id) {
 function renderMoney() {
   const accs = accounts();
   const pays = payouts();
+  const exps = expenses();
   const t = totals();
   const pt = payoutTotals();
+  const et = expenseTotals();
   const curs = Object.keys(t.by);
-  const allMissing = t.missing.concat(pt.missing.filter(c => !t.missing.includes(c)));
+  const allMissing = [...new Set(t.missing.concat(pt.missing, et.missing))];
 
   let big = '', sub = '', hint = '';
   if (accs.length) {
@@ -1431,8 +1459,8 @@ function renderMoney() {
     big = fmtMoney(0, t.base);
   }
 
-  const allForeign = Object.keys(Object.assign({}, t.by, pt.cBy, pt.pBy)).filter(c => c !== t.base);
-  if (allMissing.length && (curs.length > 1 || pays.length)) {
+  const allForeign = Object.keys(Object.assign({}, t.by, pt.cBy, pt.pBy, et.by)).filter(c => c !== t.base);
+  if (allMissing.length && (curs.length > 1 || pays.length || exps.length)) {
     hint = autoRates()
       ? '<div class="hint">' + (fxLoading ? 'Загружаю курсы…' : 'Нет курса ' + allMissing.map(c => CURRENCIES[c] || c).join(', ') + '. <button type="button" class="link" data-action="refresh-fx">Загрузить</button>') + '</div>'
       : '<div class="hint">Чтобы видеть общий итог, укажите курс ' + allMissing.map(c => CURRENCIES[c] || c).join(', ') + ' в <button type="button" class="link" data-action="open-settings">настройках</button>.</div>';
@@ -1454,6 +1482,19 @@ function renderMoney() {
   else if (hasConfirmed) deltaChips.push('<span class="chip-d">' + pt.cCnt + ' ' + plural(pt.cCnt, ['выплата', 'выплаты', 'выплат']) + '</span>');
   if (pt.pCnt > 0 && !pt.missing.length) deltaChips.push('<span class="chip-d pot num">+' + fmtMoney(Math.round(pt.pSum), t.base) + ' потенц.</span>');
 
+  const expForeign = Object.keys(et.by).some(c => c !== t.base);
+  const expApprox = !et.missing.length && expForeign ? '≈ ' : '';
+  const hasExp = et.cnt > 0;
+  const expVal = hasExp && !et.missing.length
+    ? expApprox + '−' + fmtMoney(Math.round(et.sum), t.base) + ' / мес'
+    : (hasExp ? et.cnt + ' ' + plural(et.cnt, ['позиция', 'позиции', 'позиций']) : '—');
+  let runwayChip = '';
+  if (hasExp && !et.missing.length && et.sum > 0 && !t.missing.length && t.sum > 0) {
+    const months = t.sum / et.sum;
+    const mStr = months >= 10 ? Math.round(months) : Math.round(months * 10) / 10;
+    runwayChip = '<span class="chip-d num">запас ~' + mStr + ' мес</span>';
+  }
+
   $('#totals').innerHTML =
     '<div class="total">' +
       '<div class="total-grid">' +
@@ -1464,6 +1505,13 @@ function renderMoney() {
           '<div class="total-lbl">С учётом выплат</div>' + projVal +
           (deltaChips.length ? '<div class="total-delta">' + deltaChips.join('') + '</div>' : '<div class="total-delta"><span>выплат пока нет</span></div>') +
         '</div>' +
+      '</div>' +
+      '<div class="total-fixed' + (hasExp ? '' : ' empty-fix') + '">' +
+        '<div class="tf-l">' +
+          '<div class="total-lbl">Траты в месяц</div>' +
+          '<div class="big num">' + expVal + '</div>' +
+        '</div>' +
+        '<div class="tf-r">' + (runwayChip || (!hasExp ? '<span class="hint">подписки, кредиты…</span>' : '')) + '</div>' +
       '</div>' +
       (!big ? hint : '') +
     '</div>' +
@@ -1524,6 +1572,36 @@ function renderMoney() {
       foot = '<div class="payout-foot">' + parts.join('<span>·</span>') + '</div>';
     }
     $('#payouts').innerHTML = '<div class="money-detail">' + pRows + foot + '</div>';
+  }
+
+  // Внутренний раздел «Траты в месяц» (фиксированные: подписки, кредиты и т.д.)
+  const eSummary = exps.length
+    ? (' · ' + exps.length + (!et.missing.length ? ' · −' + fmtMoney(Math.round(et.sum), t.base) : ''))
+    : '';
+  $('#expensesBar').innerHTML =
+    '<div class="payout-bar">' +
+      '<button type="button" class="money-toggle" data-action="expenses-toggle" aria-expanded="' + ui.expensesOpen + '" aria-controls="expenses">' +
+        '<span>Траты в месяц' + eSummary + '</span>' + ICON.chevron +
+      '</button>' +
+      '<button type="button" class="plus-btn" data-action="new-expense" aria-label="Добавить фиксированную трату" title="Добавить трату в месяц">' + ICON.plus + '</button>' +
+    '</div>';
+
+  $('#expenses').hidden = !ui.expensesOpen;
+  if (!exps.length) {
+    $('#expenses').innerHTML = '<div class="empty" style="padding:6px 0 4px">Пока пусто. Нажмите + справа, чтобы добавить подписки, кредит, аренду и другие фиксированные траты.</div>';
+  } else {
+    const eRows = exps.map(e => {
+      const n = Number(e.amount) || 0;
+      const meta = [e.day ? e.day + '-го числа' : '', e.note || ''].filter(Boolean).join(' · ');
+      return '<div class="swipe" data-kind="expense" data-id="' + esc(e.id) + '">' + swipeAct(e.id) +
+        '<div class="acc swipe-row" data-action="edit-expense" data-id="' + esc(e.id) + '" role="button" tabindex="0">' +
+          '<div class="name">' + esc(e.title) +
+            (meta ? '<span class="note">' + esc(meta) + '</span>' : '') +
+          '</div>' +
+          '<div class="amt num neg">−' + fmtMoney(n, e.cur || 'RUB') + '</div>' +
+        '</div></div>';
+    }).join('');
+    $('#expenses').innerHTML = '<div class="money-detail">' + eRows + '</div>';
   }
 }
 
@@ -1845,6 +1923,24 @@ function payoutSheet(id) {
     '</form>', id ? '#fPAmount' : '#fPTitle');
 }
 
+function expenseSheet(id) {
+  const lastCur = (expenses().slice(-1)[0] || accounts().slice(-1)[0] || {}).cur || settings().base || 'RUB';
+  const e = id ? getRec(id) : { title: '', amount: '', cur: lastCur, day: '', note: '' };
+  if (!e) return;
+  openSheet('expense',
+    '<h2>' + (id ? 'Фиксированная трата' : 'Новая трата в месяц') + '</h2>' +
+    '<form class="form" id="fExpense" data-id="' + esc(id || '') + '" autocomplete="off">' +
+      '<label>На что трата<input class="inp" id="fETitle" required placeholder="Например: Кредит, подписки, интернет, аренда" value="' + esc(e.title) + '"></label>' +
+      '<div class="row2"><label>Сумма в месяц<input class="inp num" id="fEAmount" inputmode="decimal" required placeholder="15000" value="' + esc(e.amount) + '"></label>' +
+      '<label>Валюта<select class="inp" id="fECur">' + curOptions(e.cur || 'RUB') + '</select></label></div>' +
+      '<p class="hint">Можно считать прямо в поле: <code>1990+499+300</code>.</p>' +
+      '<label>День списания в месяце (необязательно)<input class="inp num" id="fEDay" type="number" min="1" max="31" placeholder="Например: 15" value="' + esc(e.day || '') + '"></label>' +
+      '<label>Заметка<input class="inp" id="fENote" placeholder="Банк, карта, комментарий…" value="' + esc(e.note || '') + '"></label>' +
+      (id ? '<div class="actions start"><button type="button" class="btn sm" data-action="expense-up" data-id="' + esc(id) + '">↑ Выше</button><button type="button" class="btn sm" data-action="expense-down" data-id="' + esc(id) + '">↓ Ниже</button></div>' : '') +
+      actionsHtml('delete-expense', id) +
+    '</form>', id ? '#fEAmount' : '#fETitle');
+}
+
 function archiveSheet() {
   const list = archivedItems().sort((a, b) => (b.archivedAt || b.doneAt || 0) - (a.archivedAt || a.doneAt || 0));
   if (!list.length) { closeSheet(); return; }
@@ -1886,7 +1982,7 @@ function settingsSheet() {
   const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
   const s = settings();
   const base = s.base || 'RUB';
-  const used = Object.keys(Object.assign({}, totals().by, payoutTotals().cBy, payoutTotals().pBy)).filter(c => c !== base);
+  const used = Object.keys(Object.assign({}, totals().by, payoutTotals().cBy, payoutTotals().pBy, expenseTotals().by)).filter(c => c !== base);
   const rates = s.rates || {};
   openSheet('settings',
     '<h2>Настройки</h2>' +
@@ -1984,6 +2080,7 @@ document.addEventListener('click', e => {
     case 'scan': { const inp = $('#scanFile'); inp.value = ''; inp.click(); break; }
     case 'money-toggle': ui.moneyOpen = !ui.moneyOpen; saveUi(); render(); break;
     case 'payouts-toggle': ui.payoutsOpen = !ui.payoutsOpen; saveUi(); render(); break;
+    case 'expenses-toggle': ui.expensesOpen = !ui.expensesOpen; saveUi(); render(); break;
     case 'swipe-del': {
       const r = getRec(id);
       closeSwipe();
@@ -1991,6 +2088,7 @@ document.addEventListener('click', e => {
       if (r.kind === 'item') archiveItem(id);
       else if (r.kind === 'log') withUndo([id], 'Запись удалена', () => delRec(id));
       else if (r.kind === 'payout') withUndo([id], 'Выплата «' + r.title + '» удалена', () => delRec(id));
+      else if (r.kind === 'expense') withUndo([id], 'Трата «' + r.title + '» удалена', () => delRec(id));
       else withUndo([id], 'Счёт «' + r.name + '» удалён', () => delRec(id));
       break;
     }
@@ -2063,6 +2161,11 @@ document.addEventListener('click', e => {
       });
       break;
     }
+
+    case 'new-expense': expenseSheet(null); break;
+    case 'edit-expense': expenseSheet(id); break;
+    case 'expense-up': case 'expense-down': moveRec(id, a === 'expense-up' ? -1 : 1, expenses()); break;
+    case 'delete-expense': closeSheet(); withUndo([id], 'Трата удалена', () => delRec(id)); break;
 
     case 'close-sheet': closeSheet(); break;
     case 'open-settings': settingsSheet(); break;
@@ -2335,6 +2438,29 @@ document.addEventListener('submit', e => {
     if (!ui.payoutsOpen) { ui.payoutsOpen = true; saveUi(); }
     if (ex) setRec(Object.assign({}, ex, body));
     else setRec(Object.assign({ id: newId('py'), kind: 'payout', order: nextOrder('payout'), createdAt: Date.now() }, body));
+    return;
+  }
+
+  if (f.id === 'fExpense') {
+    const title = $('#fETitle').value.trim(); if (!title) return;
+    const amount = evalAmount($('#fEAmount').value);
+    if (amount === null || amount <= 0) { $('#fEAmount').classList.add('err'); $('#fEAmount').focus(); toast('Введите сумму больше нуля'); return; }
+    const id = f.dataset.id;
+    const ex = id && getRec(id);
+    const rawDay = $('#fEDay').value.trim();
+    const dayNum = rawDay ? parseInt(rawDay, 10) : null;
+    const day = dayNum && dayNum >= 1 && dayNum <= 31 ? dayNum : null;
+    const body = {
+      title,
+      amount,
+      cur: $('#fECur').value,
+      day,
+      note: $('#fENote').value.trim()
+    };
+    closeSheet();
+    if (!ui.expensesOpen) { ui.expensesOpen = true; saveUi(); }
+    if (ex) setRec(Object.assign({}, ex, body));
+    else setRec(Object.assign({ id: newId('ex'), kind: 'expense', order: nextOrder('expense'), createdAt: Date.now() }, body));
     return;
   }
 
@@ -2863,7 +2989,7 @@ function aiSheet() {
     ['Сводка дня', 'Сделай короткую сводку на сегодня: цели в работе, деньги и статус рабочего отчёта. Ничего не меняй.'],
     ['Проверь отчёт', 'Проверь мои записи в рабочем отчёте за последние 7 дней: какие будние дни или слоты не заполнены? Ничего не меняй.'],
     ['Цели в работе', 'Проанализируй мои цели в работе: на чём лучше сфокусироваться сегодня? Ничего не меняй.'],
-    ['Разбор денег', 'Подведи краткий итог по моим счетам, валютам и будущим выплатам. Ничего не меняй.']
+    ['Разбор денег', 'Подведи краткий итог по моим счетам, будущим выплатам и фиксированным тратам в месяц (и на сколько месяцев хватит запаса). Ничего не меняй.']
   ];
   const logHtml = ai.msgs.length
     ? ai.msgs.map((m, idx) => {

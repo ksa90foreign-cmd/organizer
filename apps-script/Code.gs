@@ -26,7 +26,7 @@ const FOLDER_NAME = 'Органайзер';
 const FILE_NAME = 'organizer-data.json';
 const INBOX_PREFIX = 'organizer-inbox';
 const TOMBSTONE_TTL_DAYS = 180; // сколько дней помнить об удалённых записях
-const KINDS = ['group', 'item', 'account', 'payout', 'settings', 'task', 'goal', 'tx', 'log', 'project'];
+const KINDS = ['group', 'item', 'account', 'payout', 'expense', 'settings', 'task', 'goal', 'tx', 'log', 'project'];
 
 // --- Таймшит ---
 const TS_FOLDER = 'Таймшиты';               // папка внутри «Органайзер» для рабочих Google-таблиц
@@ -682,6 +682,9 @@ function buildAiContext_(db, todayYmd, nowTime) {
   const payouts = recs.filter(function (r) { return r.kind === 'payout'; })
     .sort(function (a, b) { return (a.order || 0) - (b.order || 0); })
     .map(function (p) { return { id: p.id, title: p.title || '', amount: Number(p.amount) || 0, cur: p.cur || 'RUB', confirmed: p.confirmed !== false, due: p.due || '', note: p.note || '' }; });
+  const expenses = recs.filter(function (r) { return r.kind === 'expense'; })
+    .sort(function (a, b) { return (a.order || 0) - (b.order || 0); })
+    .map(function (e) { return { id: e.id, title: e.title || '', amount: Number(e.amount) || 0, cur: e.cur || 'RUB', day: e.day || null, note: e.note || '' }; });
   const projects = recs.filter(function (r) { return r.kind === 'project'; })
     .map(function (p) { return { id: p.id, code: p.code || '', name: p.name || '' }; });
   const cutoffDate = new Date(parseYmd_(todayYmd).getTime() - 21 * 86400000);
@@ -701,6 +704,7 @@ function buildAiContext_(db, todayYmd, nowTime) {
     goals: items,
     accounts: accounts,
     payouts: payouts,
+    monthlyExpenses: expenses,
     projects: projects,
     recentLogs: logs
   };
@@ -968,6 +972,55 @@ function applyAiOps_(db, ops, weeks, todayYmd) {
       } else {
         applied.push('Отмечена полученной выплата «' + ex.title + '»');
       }
+    } else if (type === 'add_expense') {
+      const title = String(op.title || '').trim();
+      const amount = Number(op.amount);
+      if (!title || !isFinite(amount)) return;
+      const cur = String(op.cur || 'RUB').toUpperCase();
+      const dayNum = Number(op.day);
+      const day = isFinite(dayNum) && dayNum >= 1 && dayNum <= 31 ? Math.round(dayNum) : null;
+      const rec = {
+        id: aiNewId_('ex'),
+        kind: 'expense',
+        title: title,
+        amount: Math.round(amount * 100) / 100,
+        cur: cur,
+        day: day,
+        note: String(op.note || '').trim(),
+        order: nextOrd('expense'),
+        createdAt: now + seq
+      };
+      saveRec(rec);
+      applied.push('Трата/мес «' + title + '»: −' + fmt_(rec.amount) + ' ' + cur);
+    } else if (type === 'update_expense') {
+      let ex = op.id && db.records[op.id];
+      if ((!ex || ex.del || ex.kind !== 'expense') && op.title) {
+        const n = aiNorm_(op.title);
+        ex = liveOf('expense').filter(function (e) { return aiNorm_(e.title) === n || aiNorm_(e.title).indexOf(n) >= 0; })[0];
+      }
+      if (!ex || ex.del || ex.kind !== 'expense') return;
+      const rec = JSON.parse(JSON.stringify(ex));
+      if (op.title != null && String(op.title).trim()) rec.title = String(op.title).trim();
+      if (op.amount != null && isFinite(Number(op.amount))) rec.amount = Math.round(Number(op.amount) * 100) / 100;
+      if (op.cur) rec.cur = String(op.cur).toUpperCase();
+      if (op.day != null) {
+        const dn = Number(op.day);
+        rec.day = isFinite(dn) && dn >= 1 && dn <= 31 ? Math.round(dn) : null;
+      }
+      if (op.note != null) rec.note = String(op.note).trim();
+      saveRec(rec);
+      applied.push('Обновлена трата «' + rec.title + '»: ' + fmt_(rec.amount) + ' ' + (rec.cur || 'RUB'));
+    } else if (type === 'delete_expense') {
+      let ex = op.id && db.records[op.id];
+      if ((!ex || ex.del || ex.kind !== 'expense') && op.title) {
+        const n = aiNorm_(op.title);
+        ex = liveOf('expense').filter(function (e) { return aiNorm_(e.title) === n || aiNorm_(e.title).indexOf(n) >= 0; })[0];
+      }
+      if (!ex || ex.del || ex.kind !== 'expense') return;
+      remember(ex.id);
+      db.rev += 1;
+      db.records[ex.id] = { id: ex.id, kind: 'expense', del: true, u: stamp(ex.id), rv: db.rev };
+      applied.push('Удалена трата «' + (ex.title || '') + '»');
     } else if (type === 'add_project') {
       const name = String(op.name || '').trim();
       if (!name) return;
@@ -1018,6 +1071,9 @@ function handleAi_(req) {
       '- {"op":"update_payout","id":"id выплаты","title":"...","amount":150000,"confirmed":true/false,"due":"...","note":"..."}',
       '- {"op":"delete_payout","id":"id выплаты"}',
       '- {"op":"receive_payout","id":"id выплаты","accountId":"id счёта","accountName":"название счёта"} (когда выплата пришла — удаляет из ожидаемых и прибавляет сумму на счёт)',
+      '- {"op":"add_expense","title":"название фиксированной траты (подписка, кредит, аренда и т.п.)","amount":15000,"cur":"RUB","day":15,"note":""} (day — число месяца 1-31 или null)',
+      '- {"op":"update_expense","id":"id траты","title":"...","amount":15000,"cur":"RUB","day":15,"note":"..."}',
+      '- {"op":"delete_expense","id":"id траты"}',
       '- {"op":"add_project","code":"DBTOO...","name":"Название"}',
       'Правила:',
       '1) Всегда используй реальные id из контекста, если обновляешь/архивируешь существующую запись.',
