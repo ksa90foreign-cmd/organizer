@@ -99,12 +99,12 @@ function setup() {
   }
 }
 
-/** Недели, таймшит которых в прошлый раз не собрался (ошибка старше minAgeMs). */
+/** Недели, таймшит которых в прошлый раз не собрался или отложен в фон (старше minAgeMs). */
 function failedWeeks_(db, minAgeMs) {
   const now = Date.now();
   return Object.keys(db.records).filter(function (id) {
     const r = db.records[id];
-    return r && r.kind === 'tsfile' && r.error && r.week && !r.del && now - (Number(r.u) || 0) >= minAgeMs;
+    return r && r.kind === 'tsfile' && (r.error || r.pending) && r.week && !r.del && now - (Number(r.u) || 0) >= minAgeMs;
   }).map(function (id) { return db.records[id].week; });
 }
 
@@ -171,6 +171,7 @@ function handle_(req) {
   if (req.action === 'ocr') return handleOcr_(req);
   if (req.action === 'ai') return handleAi_(req);
   if (req.action === 'tts') return handleTts_(req);
+  if (req.action === 'rebuild_ts') return handleRebuildTs_(req);
   if (req.action === 'set_ai_key') return handleSetAiKey_(req);
   if (req.action !== 'sync') return json_({ ok: false, error: 'bad_action' });
 
@@ -481,11 +482,39 @@ function setTsRecord_(db, monday, data) {
   const ex = db.records[id] || {};
   const rec = Object.assign({}, ex, data, { id: id, kind: 'tsfile', week: monday, updated: new Date().toISOString() });
   if (!data.error) delete rec.error;
+  if (!data.pending) delete rec.pending;
   rec.u = Math.max(Date.now(), (Number(ex.u) || 0) + 1);
   db.rev += 1;
   rec.rv = db.rev;
   db.records[id] = rec;
   return rec;
+}
+
+/** Фоновая пересборка таймшитов указанных недель (чтобы не задерживать голосовой ответ ИИ). */
+function handleRebuildTs_(req) {
+  const list = Array.isArray(req.weeks)
+    ? req.weeks.filter(function (w) { return /^\d{4}-\d{2}-\d{2}$/.test(String(w || '')); })
+    : [];
+  if (!list.length) return json_({ ok: true, records: [] });
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(25000)) return json_({ ok: false, error: 'busy' });
+  try {
+    const file = getDataFile_();
+    const db = readDb_(file);
+    const out = [];
+    list.slice(0, 6).forEach(function (monday) {
+      try {
+        rebuildWeek_(db, monday);
+      } catch (err) {
+        setTsRecord_(db, monday, { error: String(err && err.message || err) });
+      }
+      if (db.records['ts-' + monday]) out.push(db.records['ts-' + monday]);
+    });
+    writeDb_(file, db);
+    return json_({ ok: true, rev: db.rev, records: out });
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 /**
@@ -668,7 +697,7 @@ function aiNorm_(s) {
   return String(s || '').toLowerCase().replace(/ё/g, 'е').replace(/[\s_:.,\-–—]+/g, '');
 }
 
-function buildAiContext_(db, todayYmd, nowTime) {
+function buildAiContext_(db, todayYmd, nowTime, logDays) {
   const recs = Object.keys(db.records).map(function (id) { return db.records[id]; }).filter(function (r) { return r && !r.del; });
   const groups = recs.filter(function (r) { return r.kind === 'group'; })
     .sort(function (a, b) { return (a.order || 0) - (b.order || 0); })
@@ -687,7 +716,8 @@ function buildAiContext_(db, todayYmd, nowTime) {
     .map(function (e) { return { id: e.id, title: e.title || '', amount: Number(e.amount) || 0, cur: e.cur || 'RUB', day: e.day || null, note: e.note || '' }; });
   const projects = recs.filter(function (r) { return r.kind === 'project'; })
     .map(function (p) { return { id: p.id, code: p.code || '', name: p.name || '' }; });
-  const cutoffDate = new Date(parseYmd_(todayYmd).getTime() - 21 * 86400000);
+  const daysBack = Number(logDays) > 0 ? Number(logDays) : 10;
+  const cutoffDate = new Date(parseYmd_(todayYmd).getTime() - daysBack * 86400000);
   const cutoffYmd = ymdOf_(cutoffDate);
   const logs = recs.filter(function (r) { return r.kind === 'log' && r.date && r.date >= cutoffYmd; })
     .sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : (Number(a.slot) || 0) - (Number(b.slot) || 0); })
@@ -1034,6 +1064,30 @@ function applyAiOps_(db, ops, weeks, todayYmd) {
   return { applied: applied, undo: undo };
 }
 
+function synthesizeTts_(rawText, voiceName) {
+  const raw = String(rawText || '').replace(/[*_`#]/g, '').replace(/\s+/g, ' ').trim();
+  if (!raw) return null;
+  const text = raw.length > 650 ? raw.slice(0, 650) + '…' : raw;
+  const voice = String(voiceName || GEMINI_DEFAULT_VOICE);
+  const resp = geminiCall_(GEMINI_TTS_MODEL, {
+    contents: [{ role: 'user', parts: [{ text: text }] }],
+    generationConfig: {
+      responseModalities: ['AUDIO'],
+      speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } }
+    }
+  });
+  const parts = resp && resp.candidates && resp.candidates[0] && resp.candidates[0].content && resp.candidates[0].content.parts || [];
+  for (let i = 0; i < parts.length; i++) {
+    if (parts[i].inlineData && parts[i].inlineData.data) {
+      return {
+        mimeType: parts[i].inlineData.mimeType || 'audio/wav',
+        data: parts[i].inlineData.data
+      };
+    }
+  }
+  return null;
+}
+
 function handleAi_(req) {
   if (!getGeminiKey_()) return json_({ ok: false, error: 'no_ai_key', message: 'Не задан ключ GEMINI_API_KEY в свойствах скрипта' });
   const text = String(req.text || '').trim();
@@ -1046,17 +1100,35 @@ function handleAi_(req) {
     const file = getDataFile_();
     const db = readDb_(file);
     const since = Number(req.since) || 0;
+    const weeks = {};
+    let changed = false;
+
+    // Принимаем несинхронизированные локальные правки в том же запросе, чтобы не тратить лишний сетевой круг
+    const incoming = Array.isArray(req.changes) ? req.changes : [];
+    incoming.forEach(function (r) {
+      if (!r || typeof r.id !== 'string' || !r.id || r.id.length > 200) return;
+      const ex = db.records[r.id];
+      if (!ex || (Number(r.u) || 0) > (Number(ex.u) || 0)) {
+        if (r.kind === 'log') prepareLog_(r, ex, weeks);
+        db.rev += 1;
+        r.rv = db.rev;
+        db.records[r.id] = r;
+        changed = true;
+      }
+    });
+
     const todayYmd = /^\d{4}-\d{2}-\d{2}$/.test(String(req.today || ''))
       ? String(req.today)
       : Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
     const nowTime = String(req.nowTime || Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'HH:mm'));
-    const ctx = buildAiContext_(db, todayYmd, nowTime);
+    const deepLogs = !!audio || /отч[её]т|таймшит|недел|месяц|провер|пропуск|слот|час/i.test(text);
+    const ctx = buildAiContext_(db, todayYmd, nowTime, deepLogs ? 24 : 8);
 
     const sysPrompt = [
-      'Ты — персональный ИИ-помощник внутри личного органайзера Сергея.',
+      'Ты — быстрый персональный ИИ-помощник внутри личного органайзера Сергея.',
       'Твоя задача: понимать голосовые и текстовые команды на русском, СРАЗУ вносить нужные изменения в органайзер через массив ops, а также анализировать цели, рабочие отчёты (таймшит) и деньги.',
       'Отвечай строго валидным JSON без markdown-обёрток:',
-      '{"heard":"если было аудио — краткая расшифровка речи пользователя, иначе пустая строка","reply":"короткий естественный ответ на русском (1-4 предложения, БЕЗ звёздочек markdown и списков с дефисами, чтобы приятно звучало при озвучке голосом)","ops":[...]}',
+      '{"heard":"если было аудио — краткая расшифровка речи пользователя, если пришёл текст — пустая строка","reply":"очень короткий живой ответ на русском (1-2 предложения, БЕЗ звёздочек markdown и списков с дефисами, чтобы мгновенно озвучивалось)","ops":[...]}',
       'Доступные операции в ops:',
       '- {"op":"add_group","name":"Название"}',
       '- {"op":"add_item","groupId":"id из groups или пусто","groupName":"название группы","title":"текст цели","details":"уточнение или пусто","focus":true/false}',
@@ -1078,12 +1150,12 @@ function handleAi_(req) {
       'Правила:',
       '1) Всегда используй реальные id из контекста, если обновляешь/архивируешь существующую запись.',
       '2) Для рабочего отчёта: если время не уточнено — до 13:30 ставь slot 1, после 13:30 — slot 2. Если пользователь просит аналитику/сводку и ничего не менять — ops должен быть пустым [].',
-      '3) Никогда не придумывай суммы и записи, которых пользователь не просил. Если запрос неясен — уточни коротко и оставь ops: [].',
+      '3) Никогда не придумывай суммы и записи, которых пользователь не просил. Если запрос неясен — уточни одним коротким предложением и оставь ops: [].',
       'Актуальные данные органайзера:\n' + JSON.stringify(ctx)
     ].join('\n');
 
     const contents = [];
-    const history = Array.isArray(req.history) ? req.history.slice(-6) : [];
+    const history = Array.isArray(req.history) ? req.history.slice(-4) : [];
     history.forEach(function (h) {
       if (!h || !h.text) return;
       contents.push({ role: h.role === 'model' ? 'model' : 'user', parts: [{ text: String(h.text) }] });
@@ -1105,7 +1177,7 @@ function handleAi_(req) {
       contents: contents,
       generationConfig: {
         responseMimeType: 'application/json',
-        temperature: 0.25
+        temperature: 0.2
       }
     });
 
@@ -1120,11 +1192,13 @@ function handleAi_(req) {
       parsed = m ? JSON.parse(m[0]) : { reply: rawText || 'Не удалось разобрать ответ модели', ops: [] };
     }
 
-    const weeks = {};
     const resOps = applyAiOps_(db, parsed.ops, weeks, todayYmd);
-    let changed = resOps.applied.length > 0;
-    Object.keys(weeks).forEach(function (monday) {
-      try { rebuildWeek_(db, monday); } catch (err) { setTsRecord_(db, monday, { error: String(err && err.message || err) }); }
+    if (resOps.applied.length > 0) changed = true;
+
+    // Не блокируем голосовой ответ пересборкой Google Таблицы и .xlsx: помечаем недели как pending и возвращаем их клиенту для фонового вызова rebuild_ts
+    const rebuildWeeks = Object.keys(weeks);
+    rebuildWeeks.forEach(function (monday) {
+      setTsRecord_(db, monday, { pending: true });
       changed = true;
     });
     if (changed) writeDb_(file, db);
@@ -1137,14 +1211,22 @@ function handleAi_(req) {
       });
     }
 
+    const replyText = String(parsed.reply || 'Готово.').trim();
+    let ttsObj = null;
+    if (req.wantTts && replyText) {
+      try { ttsObj = synthesizeTts_(replyText, req.voice); } catch (err) { ttsObj = null; }
+    }
+
     return json_({
       ok: true,
       heard: String(parsed.heard || '').trim(),
-      reply: String(parsed.reply || 'Готово.').trim(),
+      reply: replyText,
       applied: resOps.applied,
       undo: resOps.undo,
       rev: db.rev,
-      records: out
+      records: out,
+      rebuildWeeks: rebuildWeeks,
+      tts: ttsObj
     });
   } catch (err) {
     return json_({ ok: false, error: 'ai_error', message: String(err && err.message || err) });
@@ -1155,28 +1237,9 @@ function handleAi_(req) {
 
 function handleTts_(req) {
   if (!getGeminiKey_()) return json_({ ok: false, error: 'no_ai_key' });
-  const raw = String(req.text || '').replace(/[*_`#]/g, '').replace(/\s+/g, ' ').trim();
-  if (!raw) return json_({ ok: false, error: 'empty' });
-  const text = raw.length > 650 ? raw.slice(0, 650) + '…' : raw;
-  const voice = String(req.voice || GEMINI_DEFAULT_VOICE);
   try {
-    const resp = geminiCall_(GEMINI_TTS_MODEL, {
-      contents: [{ role: 'user', parts: [{ text: text }] }],
-      generationConfig: {
-        responseModalities: ['AUDIO'],
-        speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } }
-      }
-    });
-    const parts = resp && resp.candidates && resp.candidates[0] && resp.candidates[0].content && resp.candidates[0].content.parts || [];
-    for (let i = 0; i < parts.length; i++) {
-      if (parts[i].inlineData && parts[i].inlineData.data) {
-        return json_({
-          ok: true,
-          mimeType: parts[i].inlineData.mimeType || 'audio/wav',
-          data: parts[i].inlineData.data
-        });
-      }
-    }
+    const tts = synthesizeTts_(req.text, req.voice);
+    if (tts && tts.data) return json_({ ok: true, mimeType: tts.mimeType, data: tts.data });
     return json_({ ok: false, error: 'no_audio' });
   } catch (err) {
     return json_({ ok: false, error: 'tts_error', message: String(err && err.message || err) });

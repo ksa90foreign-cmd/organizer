@@ -602,9 +602,8 @@ select.inp{appearance:auto}
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3M9 21h6"/></svg>
     <span id="dockMicLabel">Голос</span>
   </button>
-  <button type="button" class="ai-btn" data-action="ai-open" aria-label="Открыть ИИ-агента">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.6L19.5 10.5l-5.6 1.9L12 18l-1.9-5.6-5.6-1.9 5.6-1.9L12 3z"/></svg>
-    <span>Агент</span>
+  <button type="button" class="ai-btn icon-only" data-action="ai-open" aria-label="Чат с агентом" title="Чат и история агента">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8v.5Z"/></svg>
   </button>
   <button type="button" class="ai-btn icon-only" id="dockStop" data-action="ai-stop-voice" aria-label="Остановить озвучку" title="Остановить озвучку" hidden>
     <svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>
@@ -2172,12 +2171,17 @@ document.addEventListener('click', e => {
     case 'ai-open': aiSheet(); break;
     case 'ai-mic': aiToggleMic(); break;
     case 'ai-stop-voice': aiStopVoice(); break;
-    case 'ai-toggle-voice':
-      ai.voice = !ai.voice;
-      try { localStorage.setItem('organizer.ai.voice', ai.voice ? '1' : '0'); } catch (e) {}
-      if (!ai.voice) aiStopVoice();
+    case 'ai-toggle-voice': {
+      const order = ['fast', 'gemini', 'off'];
+      ai.voiceMode = order[(order.indexOf(ai.voiceMode) + 1) % order.length];
+      try {
+        localStorage.setItem('organizer.ai.vmode', ai.voiceMode);
+        localStorage.setItem('organizer.ai.voice', ai.voiceMode === 'off' ? '0' : '1');
+      } catch (e) {}
+      if (ai.voiceMode === 'off') aiStopVoice();
       if ($('#sheet').dataset.kind === 'ai' && $('#sheet').classList.contains('open')) aiSheet();
       break;
+    }
     case 'ai-clear':
       ai.msgs = [];
       aiStopVoice();
@@ -2202,7 +2206,10 @@ document.addEventListener('click', e => {
       }
       break;
     }
-    case 'ai-pill-close': aiHidePill(); break;
+    case 'ai-pill-close':
+      if (aiIsListening()) aiCancelListen();
+      aiHidePill();
+      break;
     case 'sync-now': sync(); break;
     case 'refresh-fx':
       fetchFx(true).then(ok => {
@@ -2489,6 +2496,7 @@ document.addEventListener('submit', e => {
     const inp = $('#aiInp');
     const txt = inp ? inp.value.trim() : '';
     if (!txt || ai.busy) return;
+    if (aiIsListening()) aiCancelListen();
     inp.value = '';
     aiUnlockAudio();
     aiSend({ text: txt });
@@ -2713,20 +2721,46 @@ window.addEventListener('offline', () => { if (configured()) setSync('offline');
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { render(); sync(); if (autoRates()) fetchFx(false); } });
 setInterval(() => { if (document.visibilityState === 'visible') sync(); }, 60000);
 
-/* ================= ИИ-агент Gemini (голос + внесение данных + озвучка TTS) ================= */
+/* ================= ИИ-агент Gemini (мгновенный голос + авто-стоп + внесение данных) ================= */
 const ai = {
   msgs: [],
   busy: false,
+  sr: null,
+  srFinal: '',
+  srInterim: '',
+  srSilenceTimer: null,
+  srMaxTimer: null,
+  srCancelled: false,
+  srSent: false,
+  srBroken: false,
   rec: null,
   recStream: null,
   recChunks: [],
   recTimer: null,
+  recVadTimer: null,
+  recAudioCtx: null,
+  recCancelled: false,
   recSec: 0,
-  voice: localStorage.getItem('organizer.ai.voice') !== '0',
+  voiceMode: (() => {
+    const saved = localStorage.getItem('organizer.ai.vmode');
+    if (saved === 'fast' || saved === 'gemini' || saved === 'off') return saved;
+    return localStorage.getItem('organizer.ai.voice') === '0' ? 'off' : 'fast';
+  })(),
   audio: null,
   speaking: false,
   pillTimer: null
 };
+
+if ('speechSynthesis' in window) {
+  try {
+    speechSynthesis.getVoices();
+    if ('onvoiceschanged' in speechSynthesis) speechSynthesis.onvoiceschanged = () => { try { speechSynthesis.getVoices(); } catch (e) {} };
+  } catch (e) {}
+}
+
+function aiIsListening() {
+  return !!(ai.sr || ai.rec);
+}
 
 function aiUnlockAudio() {
   if (!ai.audio) {
@@ -2754,14 +2788,18 @@ function aiStopVoice() {
 }
 
 function aiSpeakBrowser(text) {
+  text = String(text || '').replace(/[*_`#]/g, '').trim();
   if (!('speechSynthesis' in window) || !text) return;
   try {
     speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text);
     u.lang = 'ru-RU';
-    u.rate = 1.05;
+    u.rate = 1.08;
     const vs = speechSynthesis.getVoices ? speechSynthesis.getVoices() : [];
-    const ru = vs.find(v => /^ru/i.test(v.lang) && /google|milena|yuri|irina|pavel/i.test(v.name)) || vs.find(v => /^ru/i.test(v.lang));
+    const ruList = vs.filter(v => /^ru/i.test(v.lang));
+    const ru = ruList.find(v => /natural|neural|online|svetlana|dmitry/i.test(v.name))
+      || ruList.find(v => /google|milena|yuri|katya|irina|pavel/i.test(v.name))
+      || ruList[0];
     if (ru) u.voice = ru;
     u.onstart = () => aiSetSpeaking(true);
     u.onend = () => aiSetSpeaking(false);
@@ -2770,21 +2808,33 @@ function aiSpeakBrowser(text) {
   } catch (e) { aiSetSpeaking(false); }
 }
 
-async function aiSpeak(text) {
+async function aiPlayTtsData(tts, fallbackText) {
+  if (!tts || !tts.data) { aiSpeakBrowser(fallbackText); return; }
+  aiStopVoice();
+  aiSetSpeaking(true);
+  try {
+    if (!ai.audio) { ai.audio = new Audio(); ai.audio.playsInline = true; }
+    ai.audio.src = 'data:' + (tts.mimeType || 'audio/wav') + ';base64,' + tts.data;
+    ai.audio.onended = () => aiSetSpeaking(false);
+    ai.audio.onerror = () => { aiSetSpeaking(false); aiSpeakBrowser(fallbackText); };
+    await ai.audio.play();
+  } catch (e) {
+    if (ai.speaking) aiSpeakBrowser(fallbackText);
+  }
+}
+
+async function aiSpeak(text, forceGemini) {
   text = String(text || '').trim();
   if (!text) return;
   aiStopVoice();
-  if (!configured()) { aiSpeakBrowser(text); return; }
+  const useGemini = forceGemini || ai.voiceMode === 'gemini';
+  if (!useGemini || !configured()) { aiSpeakBrowser(text); return; }
   aiSetSpeaking(true);
   try {
     const res = await callApi({ action: 'tts', text });
-    if (!ai.speaking) return; // пользователь нажал «Стоп» пока шёл запрос
+    if (!ai.speaking) return;
     if (res && res.data) {
-      if (!ai.audio) { ai.audio = new Audio(); ai.audio.playsInline = true; }
-      ai.audio.src = 'data:' + (res.mimeType || 'audio/wav') + ';base64,' + res.data;
-      ai.audio.onended = () => aiSetSpeaking(false);
-      ai.audio.onerror = () => { aiSetSpeaking(false); aiSpeakBrowser(text); };
-      await ai.audio.play();
+      await aiPlayTtsData(res, text);
       return;
     }
   } catch (e) {}
@@ -2801,7 +2851,7 @@ function aiShowPill(text, opt) {
   if (opt.action && opt.onAction) {
     act.hidden = false;
     act.textContent = opt.action;
-    act.onclick = () => { opt.onAction(); aiHidePill(); };
+    act.onclick = () => { opt.onAction(); };
   } else {
     act.hidden = true;
     act.onclick = null;
@@ -2815,17 +2865,26 @@ function aiHidePill() {
 }
 
 function aiUpdateMicUi() {
-  const isRec = !!ai.rec;
+  const isRec = aiIsListening();
+  const hasWords = !!(ai.sr && (ai.srFinal || ai.srInterim));
   const mm = Math.floor(ai.recSec / 60), ss = String(ai.recSec % 60).padStart(2, '0');
-  const t = isRec ? ('Стоп ' + mm + ':' + ss) : 'Голос';
+  let dockText = 'Голос';
+  let sheetText = 'Голос';
+  if (isRec) {
+    dockText = ai.sr ? (hasWords ? 'Отпр.' : 'Слушаю') : (mm + ':' + ss);
+    sheetText = ai.sr ? 'Отправить' : ('Стоп ' + mm + ':' + ss);
+  } else if (ai.busy) {
+    dockText = '…';
+    sheetText = '…';
+  }
   ['dockMic', 'sheetMic'].forEach(id => {
     const b = document.getElementById(id);
     if (!b) return;
     b.classList.toggle('rec', isRec);
     b.disabled = ai.busy && !isRec;
   });
-  const lbl = $('#dockMicLabel'); if (lbl) lbl.textContent = isRec ? (mm + ':' + ss) : (ai.busy ? '…' : 'Голос');
-  const slbl = $('#sheetMicLabel'); if (slbl) slbl.textContent = t;
+  const lbl = $('#dockMicLabel'); if (lbl) lbl.textContent = dockText;
+  const slbl = $('#sheetMicLabel'); if (slbl) slbl.textContent = sheetText;
 }
 
 function aiPickMime() {
@@ -2850,20 +2909,165 @@ function blobToBase64(blob) {
   });
 }
 
-async function aiToggleMic() {
-  aiUnlockAudio();
+function aiClearSrTimers() {
+  clearTimeout(ai.srSilenceTimer);
+  clearTimeout(ai.srMaxTimer);
+  ai.srSilenceTimer = null;
+  ai.srMaxTimer = null;
+}
+
+function aiCancelListen() {
+  aiClearSrTimers();
+  if (ai.sr) {
+    ai.srCancelled = true;
+    const inst = ai.sr;
+    ai.sr = null;
+    ai.srFinal = '';
+    ai.srInterim = '';
+    try { inst.abort(); } catch (e) {}
+  }
   if (ai.rec) {
+    ai.recCancelled = true;
     try { ai.rec.stop(); } catch (e) {}
+  }
+  aiUpdateMicUi();
+}
+
+function aiFinishSpeechRec() {
+  aiClearSrTimers();
+  if (ai.srSent) return;
+  const text = (ai.srFinal + ' ' + ai.srInterim).replace(/\s+/g, ' ').trim();
+  const cancelled = ai.srCancelled;
+  const inst = ai.sr;
+  ai.sr = null;
+  ai.srFinal = '';
+  ai.srInterim = '';
+  if (inst) { try { inst.stop(); } catch (e) {} }
+  aiUpdateMicUi();
+  if (cancelled || !text) {
+    aiHidePill();
     return;
   }
-  if (ai.busy) return;
-  if (!configured()) { toast('Сначала подключите Google Диск в настройках'); settingsSheet(); return; }
+  ai.srSent = true;
+  const inp = $('#aiInp');
+  if (inp && $('#sheet').dataset.kind === 'ai' && $('#sheet').classList.contains('open')) inp.value = '';
+  aiSend({ text });
+}
+
+function aiStartSpeechRec(SR) {
+  const sr = new SR();
+  sr.lang = 'ru-RU';
+  sr.continuous = true;
+  sr.interimResults = true;
+  sr.maxAlternatives = 1;
+  ai.sr = sr;
+  ai.srFinal = '';
+  ai.srInterim = '';
+  ai.srCancelled = false;
+  ai.srSent = false;
+  aiUpdateMicUi();
+
+  const sheetOpen = () => $('#sheet').dataset.kind === 'ai' && $('#sheet').classList.contains('open');
+  if (!sheetOpen()) {
+    aiShowPill('Говорите… (отправится само после паузы)', { pulse: true });
+  }
+
+  // если 8 секунд тишина с самого старта — аккуратно выключаем микрофон
+  ai.srSilenceTimer = setTimeout(() => {
+    if (ai.sr === sr && !ai.srFinal && !ai.srInterim) {
+      ai.srCancelled = true;
+      ai.sr = null;
+      try { sr.abort(); } catch (e) {}
+      aiUpdateMicUi();
+      if (!sheetOpen()) aiShowPill('Не расслышал — нажмите микрофон и скажите команду', { autoHide: 2600 });
+    }
+  }, 8000);
+
+  ai.srMaxTimer = setTimeout(() => {
+    if (ai.sr === sr) aiFinishSpeechRec();
+  }, 45000);
+
+  sr.onresult = ev => {
+    if (ai.sr !== sr) return;
+    let fin = '', inter = '';
+    for (let i = 0; i < ev.results.length; i++) {
+      const r = ev.results[i];
+      const t = (r[0] && r[0].transcript) || '';
+      if (r.isFinal) fin += ' ' + t;
+      else inter += ' ' + t;
+    }
+    ai.srFinal = fin.replace(/\s+/g, ' ').trim();
+    ai.srInterim = inter.replace(/\s+/g, ' ').trim();
+    const full = (ai.srFinal + ' ' + ai.srInterim).replace(/\s+/g, ' ').trim();
+    aiUpdateMicUi();
+    if (!full) return;
+
+    if (sheetOpen()) {
+      const inp = $('#aiInp');
+      if (inp) inp.value = full;
+    } else {
+      aiShowPill('🎙 ' + full, {
+        pulse: true,
+        action: 'Отправить',
+        onAction: () => aiFinishSpeechRec()
+      });
+    }
+
+    clearTimeout(ai.srSilenceTimer);
+    // если фраза финализирована браузером — ждём ~1.05 сек паузы; если ещё interim — ~1.55 сек
+    const waitMs = ai.srInterim ? 1550 : 1050;
+    ai.srSilenceTimer = setTimeout(() => {
+      if (ai.sr === sr) aiFinishSpeechRec();
+    }, waitMs);
+  };
+
+  sr.onerror = ev => {
+    if (ai.sr !== sr) return;
+    const err = ev && ev.error || '';
+    aiClearSrTimers();
+    ai.sr = null;
+    aiUpdateMicUi();
+    if (err === 'aborted' || ai.srCancelled) return;
+    if (err === 'no-speech') {
+      if (!sheetOpen()) aiShowPill('Не расслышал — попробуйте ещё раз', { autoHide: 2500 });
+      return;
+    }
+    if (err === 'not-allowed') {
+      toast('Нет доступа к микрофону — разрешите микрофон в настройках браузера');
+      return;
+    }
+    // если сервис распознавания браузера недоступен (network / service-not-allowed) — прозрачно переходим на запись аудио с авто-стопом
+    ai.srBroken = true;
+    aiStartMediaRec();
+  };
+
+  sr.onend = () => {
+    if (ai.sr !== sr) return;
+    if (!ai.srCancelled && !ai.srSent && (ai.srFinal || ai.srInterim)) {
+      aiFinishSpeechRec();
+      return;
+    }
+    aiClearSrTimers();
+    ai.sr = null;
+    aiUpdateMicUi();
+  };
+
+  try {
+    sr.start();
+  } catch (e) {
+    aiClearSrTimers();
+    ai.sr = null;
+    ai.srBroken = true;
+    aiStartMediaRec();
+  }
+}
+
+async function aiStartMediaRec() {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
     toast('Запись голоса не поддерживается в этом браузере — введите текст');
     aiSheet();
     return;
   }
-  aiStopVoice();
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     const mime = aiPickMime();
@@ -2872,14 +3076,61 @@ async function aiToggleMic() {
     ai.recStream = stream;
     ai.recChunks = [];
     ai.recSec = 0;
+    ai.recCancelled = false;
+
+    // Авто-остановка по тишине (VAD), чтобы не нужно было нажимать кнопку второй раз
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) {
+        const ctx = new AC();
+        const src = ctx.createMediaStreamSource(stream);
+        const an = ctx.createAnalyser();
+        an.fftSize = 512;
+        src.connect(an);
+        const buf = new Uint8Array(an.fftSize);
+        let speechTicks = 0, hasSpoken = false, silentMs = 0, elapsedMs = 0;
+        ai.recAudioCtx = ctx;
+        ai.recVadTimer = setInterval(() => {
+          if (!ai.rec) return;
+          elapsedMs += 100;
+          an.getByteTimeDomainData(buf);
+          let sum = 0;
+          for (let i = 0; i < buf.length; i++) {
+            const v = (buf[i] - 128) / 128;
+            sum += v * v;
+          }
+          const rms = Math.sqrt(sum / buf.length);
+          if (rms > 0.022) {
+            speechTicks += 1;
+            silentMs = 0;
+            if (speechTicks >= 2) hasSpoken = true;
+          } else if (hasSpoken) {
+            silentMs += 100;
+            if (silentMs >= 1350 && ai.rec) {
+              try { ai.rec.stop(); } catch (e) {}
+            }
+          } else if (elapsedMs >= 8000 && ai.rec) {
+            ai.recCancelled = true;
+            try { ai.rec.stop(); } catch (e) {}
+            aiShowPill('Не расслышал — попробуйте ещё раз', { autoHide: 2500 });
+          }
+        }, 100);
+      }
+    } catch (e) {}
+
     rec.ondataavailable = e => { if (e.data && e.data.size > 0) ai.recChunks.push(e.data); };
     rec.onstop = async () => {
       clearInterval(ai.recTimer);
+      clearInterval(ai.recVadTimer);
+      ai.recVadTimer = null;
+      if (ai.recAudioCtx) { try { ai.recAudioCtx.close(); } catch (e) {} ai.recAudioCtx = null; }
       const chunks = ai.recChunks;
+      const cancelled = ai.recCancelled;
       const actualMime = (rec.mimeType || mime || 'audio/webm').split(';')[0];
       if (ai.recStream) ai.recStream.getTracks().forEach(tr => tr.stop());
       ai.rec = null; ai.recStream = null; ai.recChunks = [];
       aiUpdateMicUi();
+      if (cancelled) return;
       const blob = new Blob(chunks, { type: actualMime });
       if (blob.size < 400) { aiHidePill(); return; }
       const b64 = await blobToBase64(blob);
@@ -2889,15 +3140,56 @@ async function aiToggleMic() {
     ai.recTimer = setInterval(() => {
       ai.recSec += 1;
       aiUpdateMicUi();
-      if (ai.recSec >= 60 && ai.rec) try { ai.rec.stop(); } catch (e) {}
+      if (ai.recSec >= 45 && ai.rec) try { ai.rec.stop(); } catch (e) {}
     }, 1000);
     aiUpdateMicUi();
     if ($('#sheet').dataset.kind !== 'ai' || !$('#sheet').classList.contains('open')) {
-      aiShowPill('Слушаю… нажмите на кнопку микрофона ещё раз, чтобы отправить', { pulse: true });
+      aiShowPill('Говорите… (отправится само после паузы)', {
+        pulse: true,
+        action: 'Отправить',
+        onAction: () => { if (ai.rec) try { ai.rec.stop(); } catch (e) {} }
+      });
     }
   } catch (e) {
     toast('Нет доступа к микрофону — разрешите микрофон в настройках браузера');
   }
+}
+
+async function aiToggleMic() {
+  aiUnlockAudio();
+  if (ai.sr) {
+    aiFinishSpeechRec();
+    return;
+  }
+  if (ai.rec) {
+    try { ai.rec.stop(); } catch (e) {}
+    return;
+  }
+  if (ai.busy) return;
+  if (!configured()) { toast('Сначала подключите Google Диск в настройках'); settingsSheet(); return; }
+  aiStopVoice();
+
+  const SR = !ai.srBroken && (window.SpeechRecognition || window.webkitSpeechRecognition);
+  if (SR) {
+    aiStartSpeechRec(SR);
+    return;
+  }
+  await aiStartMediaRec();
+}
+
+function aiRebuildTimesheetsBg(weeks) {
+  if (!Array.isArray(weeks) || !weeks.length || !configured()) return;
+  callApi({ action: 'rebuild_ts', weeks }).then(res => {
+    if (res && Array.isArray(res.records) && res.records.length) {
+      res.records.forEach(r => {
+        if (!r || typeof r.id !== 'string') return;
+        state.records[r.id] = r;
+      });
+      state.rev = Math.max(state.rev, res.rev || 0);
+      saveState();
+      render();
+    }
+  }).catch(() => {});
 }
 
 async function aiSend(payload) {
@@ -2910,16 +3202,16 @@ async function aiSend(payload) {
   const uMsg = { role: 'user', text: payload.text || '🎙️ Голосовое сообщение…' };
   ai.msgs.push(uMsg);
   if (sheetOpen) aiSheet();
-  else aiShowPill(payload.audio ? 'Слушаю и вношу изменения…' : 'Думаю…', { pulse: true });
+  else aiShowPill(payload.text ? ('«' + payload.text + '» — выполняю…') : 'Распознаю и выполняю…', { pulse: true });
 
-  // сначала отдадим несинхронизированные локальные правки, если есть
-  if (Object.keys(state.dirty).length) {
-    try { await sync(); } catch (e) {}
-  }
+  // отправляем несинхронизированные локальные правки в том же запросе без отдельного ожидания sync()
+  const dirtyIds = Object.keys(state.dirty);
+  const dirtyChanges = dirtyIds.map(id => state.records[id]).filter(Boolean);
 
   const now = new Date();
   const nowTime = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
-  const history = ai.msgs.slice(-7, -1).map(m => ({ role: m.role === 'user' ? 'user' : 'model', text: m.text }));
+  const history = ai.msgs.slice(-5, -1).map(m => ({ role: m.role === 'user' ? 'user' : 'model', text: m.text }));
+  const wantGeminiTts = ai.voiceMode === 'gemini';
   try {
     const res = await callApi({
       action: 'ai',
@@ -2928,8 +3220,11 @@ async function aiSend(payload) {
       nowTime,
       text: payload.text || '',
       audio: payload.audio || null,
+      changes: dirtyChanges,
+      wantTts: wantGeminiTts,
       history
     });
+    dirtyIds.forEach(id => { delete state.dirty[id]; });
     if (res.heard && payload.audio) uMsg.text = '🎙️ ' + res.heard;
     if (Array.isArray(res.records) && res.records.length) {
       res.records.forEach(r => {
@@ -2941,6 +3236,8 @@ async function aiSend(payload) {
       state.lastSync = Date.now();
       saveState();
       render();
+    } else if (dirtyIds.length) {
+      saveState();
     }
     const aMsg = {
       role: 'model',
@@ -2950,15 +3247,15 @@ async function aiSend(payload) {
       undone: false
     };
     ai.msgs.push(aMsg);
-    const idx = ai.msgs.length - 1;
     if ($('#sheet').dataset.kind === 'ai' && $('#sheet').classList.contains('open')) {
       aiSheet();
     } else {
       const summary = aMsg.applied.length ? ('✓ ' + aMsg.applied.join(' · ') + ' — ') : '';
       aiShowPill(summary + aMsg.text, {
-        autoHide: 11000,
+        autoHide: 10000,
         action: aMsg.undo.length ? 'Отменить' : 'Чат',
         onAction: () => {
+          aiHidePill();
           if (aMsg.undo.length && !aMsg.undone) {
             aMsg.undone = true;
             putMany(aMsg.undo);
@@ -2969,7 +3266,19 @@ async function aiSend(payload) {
         }
       });
     }
-    if (ai.voice && aMsg.text) aiSpeak(aMsg.text);
+    // Мгновенная озвучка: быстрый голос устройства (0 мс) или уже готовый встроенный TTS Gemini из того же ответа
+    if (ai.voiceMode !== 'off' && aMsg.text) {
+      if (ai.voiceMode === 'gemini') {
+        if (res.tts && res.tts.data) aiPlayTtsData(res.tts, aMsg.text);
+        else aiSpeak(aMsg.text, true);
+      } else {
+        aiSpeakBrowser(aMsg.text);
+      }
+    }
+    // Фоновая пересборка Excel-таймшита уже ПОСЛЕ ответа и старта озвучки
+    if (Array.isArray(res.rebuildWeeks) && res.rebuildWeeks.length) {
+      aiRebuildTimesheetsBg(res.rebuildWeeks);
+    }
   } catch (e) {
     const errTxt = (e && e.message === 'no_ai_key')
       ? 'Не задан ключ Gemini в свойствах скрипта.'
@@ -3005,13 +3314,14 @@ function aiSheet() {
       }).join('')
     : '<p class="hint" style="padding:8px 2px">Скажите голосом или напишите: например, «запиши в отчёт за утро по Кривоколенному правку фасада», «поставь цель в работу» или «сделай сводку по деньгам». Изменения вносятся сразу с возможностью отмены.</p>';
 
+  const vLabel = ai.voiceMode === 'fast' ? '⚡ Быстрый' : (ai.voiceMode === 'gemini' ? '✦ Голос Gemini' : 'Без звука');
   openSheet('ai',
     '<div class="ai-head">' +
       '<h2>✦ Gemini</h2>' +
       '<div class="ai-head-r">' +
-        '<button type="button" class="ai-voice-btn' + (ai.voice ? ' on' : '') + '" data-action="ai-toggle-voice" title="Озвучивать ответы голосом">' +
+        '<button type="button" class="ai-voice-btn' + (ai.voiceMode !== 'off' ? ' on' : '') + '" data-action="ai-toggle-voice" title="Переключить режим озвучки: Быстрый (мгновенно) → Голос Gemini → Без звука">' +
           '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/></svg>' +
-          '<span>' + (ai.voice ? 'Голос вкл' : 'Голос выкл') + '</span>' +
+          '<span>' + vLabel + '</span>' +
         '</button>' +
         (ai.msgs.length ? '<button type="button" class="icon-btn" data-action="ai-clear" title="Очистить чат" aria-label="Очистить чат">⌫</button>' : '') +
         '<button type="button" class="icon-btn" data-action="close-sheet" aria-label="Закрыть">×</button>' +
