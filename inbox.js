@@ -30,7 +30,7 @@ const fmtWhen = ms => {
 /* ---------- Разметка ---------- */
 const css = document.createElement('style');
 css.textContent = `
-.inbox{margin-bottom:16px;padding-bottom:14px}
+.inbox{margin-top:16px;padding-bottom:14px}
 .inbox.closed{padding-bottom:16px}
 .inbox.closed .sec-h{margin-bottom:0}
 .inbox #inboxH{cursor:pointer;user-select:none}
@@ -55,7 +55,7 @@ css.textContent = `
 .inbox-list .tx{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
 .inbox-list .mt{display:block;font-size:12.5px;color:var(--muted);margin-top:2px;overflow-wrap:anywhere}
 .inbox-list .rs{display:block;font-size:13.5px;margin-top:3px;overflow-wrap:anywhere}
-@media (min-width:960px){.inbox{margin-bottom:20px}}
+@media (min-width:960px){.inbox{margin-top:20px}}
 `;
 document.head.appendChild(css);
 
@@ -83,7 +83,7 @@ root.innerHTML = `
     <p class="inbox-msg" role="status"></p>
     <ul class="inbox-list" hidden></ul>
   </div>`;
-layout.parentNode.insertBefore(root, layout);
+layout.insertAdjacentElement('afterend', root);
 
 const el = s => root.querySelector(s);
 const bodyEl = el('#inboxBody'), pBtn = el('.inbox-ptog'), ta = el('textarea'), chips = el('.inbox-files'), msg = el('.inbox-msg'), listEl = el('.inbox-list'), toggle = el('[data-in="toggle"]'), sendBtn = el('[data-in="send"]');
