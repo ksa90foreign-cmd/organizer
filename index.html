@@ -636,7 +636,7 @@ select.inp{appearance:auto}
 /* ================= Справочники ================= */
 const CURRENCIES = { RUB: '₽', EUR: '€', USD: '$', TRY: '₺', CNY: '¥', GBP: '£' };
 const CUR_NAMES = { RUB: 'Рубли', EUR: 'Евро', USD: 'Доллары', TRY: 'Лиры', CNY: 'Юани', GBP: 'Фунты' };
-const KINDS = ['group', 'item', 'account', 'payout', 'expense', 'settings', 'task', 'goal', 'tx', 'log', 'project'];
+const KINDS = ['group', 'item', 'account', 'payout', 'expense', 'settings', 'task', 'goal', 'tx', 'log', 'project', 'inbox', 'meeting'];
 const MONTHS_GEN = ['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'];
 const WEEKDAYS = ['Воскресенье','Понедельник','Вторник','Среда','Четверг','Пятница','Суббота'];
 const LS_DATA = 'organizer.data.v2';
@@ -823,7 +823,10 @@ function loadState() {
   return { records: {}, dirty: {}, rev: 0, lastSync: 0 };
 }
 function saveState() {
-  try { localStorage.setItem(LS_DATA, JSON.stringify(state)); }
+  try {
+    localStorage.setItem(LS_DATA, JSON.stringify(state));
+    window.dispatchEvent(new CustomEvent('org:data'));
+  }
   catch (e) { toast('Память браузера заполнена: изменения могут не сохраниться'); }
 }
 function loadCfg() {
@@ -3435,6 +3438,7 @@ async function init() {
 init();
 })();
 </script>
+<script src="meetings.js?v=1"></script>
 <script src="inbox.js?v=3"></script>
 </body>
 </html>

@@ -1,6 +1,6 @@
 /* Органайзер — service worker: работа без интернета.
    При обновлении index.html увеличьте номер версии ниже. */
-const VERSION = 'organizer-v29';
+const VERSION = 'organizer-v30';
 const SHELL = [
   './',
   'index.html',
@@ -9,6 +9,7 @@ const SHELL = [
   'icons/icon-512.png?v=2',
   'icons/apple-touch-icon.png?v=2',
   'lib/qrcode.js',
+  'meetings.js?v=1',
   'inbox.js?v=3'
 ];
 const CACHE_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];
