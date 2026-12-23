@@ -203,11 +203,13 @@ a:hover{text-decoration-color:var(--ink)}
 .side{display:grid;gap:16px;align-content:start;min-width:0}
 /* Работа (таймшит) */
 .log-form{display:grid;gap:9px;margin-bottom:6px}
-.work.closed{padding-bottom:16px}
-.work.closed .sec-h{margin-bottom:0}
-.work.closed #tsLinks{display:none}
-.work #workH{cursor:pointer;user-select:none}
-.work-toggle svg{transition:transform .2s ease}
+.work.closed,.panel.closed{padding-bottom:16px}
+.work.closed .sec-h,.panel.closed .sec-h{margin-bottom:0}
+.work.closed #tsLinks,.panel.closed .sec-tools{display:none}
+.work #workH,.panel .sec-title-toggle{cursor:pointer;user-select:none}
+.sec-tools{display:inline-flex;align-items:center;gap:4px}
+.work-toggle svg,.panel-toggle svg{transition:transform .2s ease}
+.panel-toggle[aria-expanded="true"] svg{transform:rotate(180deg)}
 .log-toggle{display:flex;align-items:center;justify-content:space-between;gap:6px;width:100%;background:none;border:0;padding:6px 0 2px;color:var(--muted);font-size:13.5px;cursor:pointer;text-align:left}
 .log-toggle:hover{color:var(--ink)}
 .log-toggle svg{width:18px;height:18px;flex:0 0 auto;margin-right:6px;transition:transform .2s ease}
@@ -373,6 +375,8 @@ details.raw pre{white-space:pre-wrap;font-size:12px;font-family:var(--font-num);
 .money-detail .sub{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--muted)}
 .money-detail .hint{margin:4px 0 6px}
 .total .big{font-size:31px;font-weight:600;letter-spacing:-.025em;line-height:1.15}
+.total .total-col .big{font-size:clamp(17.5px,1.85vw,22px);white-space:nowrap;overflow-wrap:normal}
+.total .total-fixed .big{font-size:19px;white-space:nowrap}
 .total .sub{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--muted);margin-top:5px}
 .total .hint{font-size:12.5px;color:var(--muted);margin-top:4px}
 .acc{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid var(--line);cursor:pointer}
@@ -521,19 +525,24 @@ select.inp{appearance:auto}
   </div>
 
   <div class="layout">
-    <section class="panel goals" aria-labelledby="goalsH">
+    <section class="panel goals" id="goals" aria-labelledby="goalsH">
       <div class="sec-h">
-        <h2 id="goalsH">Цели</h2>
+        <h2 id="goalsH" class="sec-title-toggle" data-action="goals-panel-toggle">Цели</h2>
         <div class="r">
-          <div class="seg" role="group" aria-label="Что показывать">
-            <button type="button" data-action="mode" data-mode="focus" id="modeFocus">В работе<span class="n" id="focusCount">0</span></button>
-            <button type="button" data-action="mode" data-mode="all" id="modeAll">Все</button>
-          </div>
-          <button type="button" class="plus-btn" data-action="goals-add" aria-label="Добавить группу или список" title="Добавить группу или список"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+          <span class="sec-tools">
+            <div class="seg" role="group" aria-label="Что показывать">
+              <button type="button" data-action="mode" data-mode="focus" id="modeFocus">В работе<span class="n" id="focusCount">0</span></button>
+              <button type="button" data-action="mode" data-mode="all" id="modeAll">Все</button>
+            </div>
+            <button type="button" class="plus-btn" data-action="goals-add" aria-label="Добавить группу или список" title="Добавить группу или список"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+          </span>
+          <button type="button" class="plus-btn panel-toggle" id="goalsToggle" data-action="goals-panel-toggle" aria-expanded="true" aria-controls="goalsBody" aria-label="Свернуть цели" title="Свернуть"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button>
         </div>
       </div>
-      <div id="groups"></div>
-      <div class="foot-links" id="goalsFoot"></div>
+      <div id="goalsBody">
+        <div id="groups"></div>
+        <div class="foot-links" id="goalsFoot"></div>
+      </div>
     </section>
 
     <div class="side">
@@ -570,21 +579,26 @@ select.inp{appearance:auto}
       </div>
     </section>
 
-    <section class="panel money" aria-labelledby="moneyH">
+    <section class="panel money" id="money" aria-labelledby="moneyH">
       <div class="sec-h">
-        <h2 id="moneyH">Деньги</h2>
+        <h2 id="moneyH" class="sec-title-toggle" data-action="money-panel-toggle">Деньги</h2>
         <div class="r">
-          <button type="button" class="plus-btn" data-action="scan" aria-label="Обновить суммы со скриншота" title="Обновить суммы со скриншота"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><path d="M8 12h8"/></svg></button>
-          <button type="button" class="plus-btn" data-action="new-account" aria-label="Добавить счёт" title="Добавить счёт"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+          <span class="sec-tools">
+            <button type="button" class="plus-btn" data-action="scan" aria-label="Обновить суммы со скриншота" title="Обновить суммы со скриншота"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><path d="M8 12h8"/></svg></button>
+            <button type="button" class="plus-btn" data-action="new-account" aria-label="Добавить счёт" title="Добавить счёт"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+          </span>
+          <button type="button" class="plus-btn panel-toggle" id="moneyToggle" data-action="money-panel-toggle" aria-expanded="true" aria-controls="moneyBody" aria-label="Свернуть деньги" title="Свернуть"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button>
           <input type="file" id="scanFile" accept="image/*" hidden>
         </div>
       </div>
-      <div id="totals"></div>
-      <div id="accounts"></div>
-      <div id="payoutsBar"></div>
-      <div id="payouts"></div>
-      <div id="expensesBar"></div>
-      <div id="expenses"></div>
+      <div id="moneyBody">
+        <div id="totals"></div>
+        <div id="accounts"></div>
+        <div id="payoutsBar"></div>
+        <div id="payouts"></div>
+        <div id="expensesBar"></div>
+        <div id="expenses"></div>
+      </div>
     </section>
     </div>
   </div>
@@ -824,13 +838,13 @@ function loadUi() {
   try { const u = JSON.parse(localStorage.getItem(LS_UI) || 'null'); if (u) return u; } catch (e) {}
   return {};
 }
-function saveUi() { try { localStorage.setItem(LS_UI, JSON.stringify({ mode: ui.mode, moneyOpen: ui.moneyOpen, payoutsOpen: ui.payoutsOpen, expensesOpen: ui.expensesOpen })); } catch (e) {} }
+function saveUi() { try { localStorage.setItem(LS_UI, JSON.stringify({ mode: ui.mode, goalsPanelOpen: ui.goalsPanelOpen, moneyPanelOpen: ui.moneyPanelOpen, moneyOpen: ui.moneyOpen, payoutsOpen: ui.payoutsOpen, expensesOpen: ui.expensesOpen })); } catch (e) {} }
 
 let state = loadState();
 let cfg = loadCfg();
 let lastU = 0;
 const savedUi = loadUi();
-const ui = { mode: savedUi.mode === 'focus' ? 'focus' : 'all', moneyOpen: !!savedUi.moneyOpen, payoutsOpen: !!savedUi.payoutsOpen, expensesOpen: !!savedUi.expensesOpen, adding: null };
+const ui = { mode: savedUi.mode === 'focus' ? 'focus' : 'all', goalsPanelOpen: savedUi.goalsPanelOpen !== false, moneyPanelOpen: savedUi.moneyPanelOpen !== false, moneyOpen: !!savedUi.moneyOpen, payoutsOpen: !!savedUi.payoutsOpen, expensesOpen: !!savedUi.expensesOpen, adding: null };
 
 /* ================= Курсы валют ================= */
 /* fx.toRub[c] — сколько рублей стоит 1 единица валюты c */
@@ -1279,6 +1293,15 @@ function itemRow(it) {
 }
 
 function renderGoals() {
+  const pOpen = ui.goalsPanelOpen !== false;
+  $('#goals').classList.toggle('closed', !pOpen);
+  $('#goalsBody').hidden = !pOpen;
+  const gt = $('#goalsToggle');
+  if (gt) {
+    gt.setAttribute('aria-expanded', pOpen);
+    gt.setAttribute('aria-label', pOpen ? 'Свернуть цели' : 'Развернуть цели');
+    gt.title = pOpen ? 'Свернуть' : 'Развернуть';
+  }
   const gs = groups();
   const items = activeItems();
   const focusCount = items.filter(i => i.focus).length;
@@ -1436,6 +1459,15 @@ function logSheet(id) {
 }
 
 function renderMoney() {
+  const pOpen = ui.moneyPanelOpen !== false;
+  $('#money').classList.toggle('closed', !pOpen);
+  $('#moneyBody').hidden = !pOpen;
+  const mt = $('#moneyToggle');
+  if (mt) {
+    mt.setAttribute('aria-expanded', pOpen);
+    mt.setAttribute('aria-label', pOpen ? 'Свернуть деньги' : 'Развернуть деньги');
+    mt.title = pOpen ? 'Свернуть' : 'Развернуть';
+  }
   const accs = accounts();
   const pays = payouts();
   const exps = expenses();
@@ -1469,12 +1501,12 @@ function renderMoney() {
       allForeign.map(c => '<span class="num">1 ' + (CURRENCIES[c] || c) + ' = ' + nf4.format(rateTo(c, t.base)) + ' ' + CURRENCIES[t.base] + '</span>').join(' · ') + '</div>';
   }
 
-  const approx = allMissing.length || (allForeign.length === 0) ? '' : '≈ ';
-  const nowVal = big ? '<div class="big num">' + (t.missing.length || curs.length <= 1 ? '' : '≈ ') + big + '</div>' : '<div class="sub" style="font-size:16px;color:var(--ink)">' + sub + '</div>';
+  const approx = allMissing.length || (allForeign.length === 0) ? '' : '≈\u00a0';
+  const nowVal = big ? '<div class="big num">' + (t.missing.length || curs.length <= 1 ? '' : '≈\u00a0') + big + '</div>' : '<div class="sub" style="font-size:16px;color:var(--ink)">' + sub + '</div>';
   const hasConfirmed = pt.cCnt > 0;
   const projSum = Math.round((t.missing.length ? 0 : t.sum) + pt.cSum);
   const projVal = !allMissing.length && (accs.length || hasConfirmed)
-    ? '<div class="big num">' + (hasConfirmed ? approx + fmtMoney(projSum, t.base) : (accs.length ? (curs.length <= 1 ? '' : '≈ ') + big : '—')) + '</div>'
+    ? '<div class="big num">' + (hasConfirmed ? approx + fmtMoney(projSum, t.base) : (accs.length ? (curs.length <= 1 ? '' : '≈\u00a0') + big : '—')) + '</div>'
     : '<div class="big num">—</div>';
   const deltaChips = [];
   if (hasConfirmed && !pt.missing.length) deltaChips.push('<span class="chip-d num">+' + fmtMoney(Math.round(pt.cSum), t.base) + ' точно</span>');
@@ -2077,6 +2109,8 @@ document.addEventListener('click', e => {
       if (ui.adding) { const inp = document.getElementById('add-' + id); if (inp) inp.focus(); }
       break;
     case 'scan': { const inp = $('#scanFile'); inp.value = ''; inp.click(); break; }
+    case 'goals-panel-toggle': ui.goalsPanelOpen = !ui.goalsPanelOpen; saveUi(); renderGoals(); break;
+    case 'money-panel-toggle': ui.moneyPanelOpen = !ui.moneyPanelOpen; saveUi(); renderMoney(); break;
     case 'money-toggle': ui.moneyOpen = !ui.moneyOpen; saveUi(); render(); break;
     case 'payouts-toggle': ui.payoutsOpen = !ui.payoutsOpen; saveUi(); render(); break;
     case 'expenses-toggle': ui.expensesOpen = !ui.expensesOpen; saveUi(); render(); break;
@@ -3401,6 +3435,6 @@ async function init() {
 init();
 })();
 </script>
-<script src="inbox.js?v=1"></script>
+<script src="inbox.js?v=2"></script>
 </body>
 </html>

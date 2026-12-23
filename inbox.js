@@ -7,6 +7,7 @@
 const LS_CFG = 'organizer.config.v1';
 const LS_LIST = 'organizer.inbox.list.v1';
 const LS_DRAFT = 'organizer.inbox.draft.v1';
+const LS_PANEL = 'organizer.inbox.panel.v1';
 const DB_NAME = 'organizer.inbox.v1';
 const MAX_BYTES = 25 * 1024 * 1024;
 
@@ -30,6 +31,11 @@ const fmtWhen = ms => {
 const css = document.createElement('style');
 css.textContent = `
 .inbox{margin-bottom:16px;padding-bottom:14px}
+.inbox.closed{padding-bottom:16px}
+.inbox.closed .sec-h{margin-bottom:0}
+.inbox #inboxH{cursor:pointer;user-select:none}
+.inbox-ptog svg{transition:transform .2s ease}
+.inbox-ptog[aria-expanded="true"] svg{transform:rotate(180deg)}
 .inbox.drop{outline:2px dashed var(--ink);outline-offset:-6px}
 .inbox textarea{display:block;width:100%;min-height:52px;max-height:40vh;resize:none;overflow:auto}
 .inbox-row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px}
@@ -58,21 +64,29 @@ root.className = 'panel inbox';
 root.id = 'inbox';
 root.setAttribute('aria-labelledby', 'inboxH');
 root.innerHTML = `
-  <div class="sec-h"><h2 id="inboxH">Входящие</h2><button type="button" class="link muted" data-in="toggle" aria-expanded="false" hidden></button></div>
-  <label class="sr" for="inboxText">Что закинуть</label>
-  <textarea class="inp" id="inboxText" rows="1" placeholder="Итоги ВКС, мысль, переписка, фото: всё сюда"></textarea>
-  <div class="inbox-files"></div>
-  <div class="inbox-row">
-    <button type="button" class="inbox-attach" data-in="attach"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m20 11.5-8.2 8.2a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8"/></svg>Фото или файл</button>
-    <button type="button" class="btn primary" data-in="send">Закинуть</button>
+  <div class="sec-h">
+    <h2 id="inboxH" data-in="panel">Входящие</h2>
+    <div class="r">
+      <button type="button" class="link muted" data-in="toggle" aria-expanded="false" hidden style="margin-right:4px"></button>
+      <button type="button" class="plus-btn inbox-ptog" data-in="panel" aria-expanded="true" aria-controls="inboxBody" aria-label="Свернуть входящие" title="Свернуть"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button>
+    </div>
   </div>
-  <input type="file" id="inboxFile" multiple hidden>
-  <p class="inbox-msg" role="status"></p>
-  <ul class="inbox-list" hidden></ul>`;
+  <div id="inboxBody">
+    <label class="sr" for="inboxText">Что закинуть</label>
+    <textarea class="inp" id="inboxText" rows="1" placeholder="Итоги ВКС, мысль, переписка, фото: всё сюда"></textarea>
+    <div class="inbox-files"></div>
+    <div class="inbox-row">
+      <button type="button" class="inbox-attach" data-in="attach"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m20 11.5-8.2 8.2a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8"/></svg>Фото или файл</button>
+      <button type="button" class="btn primary" data-in="send">Закинуть</button>
+    </div>
+    <input type="file" id="inboxFile" multiple hidden>
+    <p class="inbox-msg" role="status"></p>
+    <ul class="inbox-list" hidden></ul>
+  </div>`;
 layout.parentNode.insertBefore(root, layout);
 
 const el = s => root.querySelector(s);
-const ta = el('textarea'), chips = el('.inbox-files'), msg = el('.inbox-msg'), listEl = el('.inbox-list'), toggle = el('[data-in="toggle"]'), sendBtn = el('[data-in="send"]');
+const bodyEl = el('#inboxBody'), pBtn = el('.inbox-ptog'), ta = el('textarea'), chips = el('.inbox-files'), msg = el('.inbox-msg'), listEl = el('.inbox-list'), toggle = el('[data-in="toggle"]'), sendBtn = el('[data-in="send"]');
 
 /* ---------- Очередь на устройстве ---------- */
 function db() {
@@ -102,6 +116,7 @@ const qAll = async () => (await store('readonly', s => s.getAll())).sort((a, b) 
 let files = [];
 let queue = [];
 let list = readJson(LS_LIST, []);
+let panelOpen = lsGet(LS_PANEL) !== '0';
 let open = false, sending = false, again = false, net = '';
 
 function setMsg(t) { msg.textContent = t || ''; }
@@ -121,13 +136,18 @@ function rowHtml(r, q) {
     '<button type="button" class="icon-btn" data-in="del" data-id="' + esc(r.id) + '" data-q="' + (q ? 1 : '') + '" aria-label="Удалить">×</button></li>';
 }
 function render() {
+  root.classList.toggle('closed', !panelOpen);
+  bodyEl.hidden = !panelOpen;
+  pBtn.setAttribute('aria-expanded', String(panelOpen));
+  pBtn.setAttribute('aria-label', panelOpen ? 'Свернуть входящие' : 'Развернуть входящие');
+  pBtn.title = panelOpen ? 'Свернуть' : 'Развернуть';
   const sent = list.filter(r => !queue.some(q => q.id === r.id));
   const wait = queue.length + sent.filter(r => r.status !== 'done').length;
   toggle.hidden = !(queue.length + sent.length);
-  toggle.textContent = (open ? 'Свернуть' : wait ? 'Ждут разбора · ' + wait : 'Разобранное');
-  toggle.setAttribute('aria-expanded', String(open));
-  listEl.hidden = !open;
-  listEl.innerHTML = open ? queue.slice().reverse().map(r => rowHtml(r, true)).join('') + sent.map(r => rowHtml(r, false)).join('') : '';
+  toggle.textContent = (open && panelOpen ? 'Свернуть' : wait ? 'Ждут разбора · ' + wait : 'Разобранное');
+  toggle.setAttribute('aria-expanded', String(open && panelOpen));
+  listEl.hidden = !open || !panelOpen;
+  listEl.innerHTML = open && panelOpen ? queue.slice().reverse().map(r => rowHtml(r, true)).join('') + sent.map(r => rowHtml(r, false)).join('') : '';
 }
 
 /* ---------- Связь со скриптом ---------- */
@@ -245,9 +265,10 @@ root.addEventListener('click', e => {
   if (!b) return;
   const a = b.dataset.in;
   if (a === 'send') submit();
+  else if (a === 'panel') { panelOpen = !panelOpen; lsSet(LS_PANEL, panelOpen ? '1' : '0'); render(); if (panelOpen) grow(); }
   else if (a === 'attach') { const f = el('#inboxFile'); f.value = ''; f.click(); }
   else if (a === 'unfile') { files.splice(Number(b.dataset.i), 1); renderFiles(); }
-  else if (a === 'toggle') { open = !open; render(); if (open) refresh(); }
+  else if (a === 'toggle') { if (!panelOpen) { panelOpen = true; lsSet(LS_PANEL, '1'); open = true; } else { open = !open; } render(); if (open) refresh(); }
   else if (a === 'del') remove(b);
 });
 el('#inboxFile').addEventListener('change', e => addFiles(e.target.files));
