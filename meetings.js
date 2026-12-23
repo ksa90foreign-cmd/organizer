@@ -87,7 +87,7 @@ css.textContent = `
 .mt-cnt{font-weight:500;opacity:.75}
 .mt-ctrl{
   display:grid;gap:8px;padding:10px 12px;margin:2px 0 10px;
-  border-radius:14px;background:var(--surface-2);border:1px solid var(--line);
+  border-radius:var(--r-sm);background:var(--surface-2);border:1px solid var(--line);
 }
 .mt-ctrl-top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .mt-st{display:flex;align-items:center;gap:7px;font-size:13px;min-width:0}
@@ -97,7 +97,7 @@ css.textContent = `
 .mt-sub-lbl{display:block;font-size:11.5px;color:var(--muted)}
 .mt-btns{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .mt-live-box{
-  padding:8px 10px;border-radius:11px;background:var(--surface-strong);border:1px solid var(--line);
+  padding:8px 10px;border-radius:9px;background:var(--surface);border:1px solid var(--line);
   font-size:13px;line-height:1.4;display:grid;gap:3px;
 }
 .mt-live-box .en{font-size:12px;color:var(--muted);font-style:italic}
@@ -126,19 +126,19 @@ css.textContent = `
 
 .mt-modal-wrap{
   position:fixed;inset:0;z-index:55;display:none;align-items:flex-end;justify-content:center;
-  background:rgba(8,10,14,.42);backdrop-filter:blur(9px);-webkit-backdrop-filter:blur(9px);
+  background:rgba(0,0,0,.48);
 }
 .mt-modal-wrap.open{display:flex}
 .mt-modal{
   width:100%;max-width:680px;max-height:90vh;display:flex;flex-direction:column;
-  background:var(--surface-strong);backdrop-filter:blur(32px) saturate(145%);-webkit-backdrop-filter:blur(32px) saturate(145%);
-  border:1px solid var(--glass-edge);border-radius:24px 24px 0 0;
-  box-shadow:var(--glass-inset),var(--shadow-lg);
+  background:var(--surface);
+  border:1px solid var(--line);border-radius:16px 16px 0 0;
+  box-shadow:var(--shadow-lg);
   padding:18px 18px calc(18px + env(safe-area-inset-bottom));
 }
 @media (min-width:700px){
   .mt-modal-wrap{align-items:center;padding:20px}
-  .mt-modal{border-radius:24px;max-height:86vh;padding:22px 24px}
+  .mt-modal{border-radius:16px;max-height:86vh;padding:22px 24px}
 }
 .mt-m-top{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:8px}
 .mt-m-top h2{font-size:18px;font-weight:600;line-height:1.28;overflow-wrap:anywhere}
