@@ -1,6 +1,6 @@
 /* Органайзер — service worker: работа без интернета.
    При обновлении index.html увеличьте номер версии ниже. */
-const VERSION = 'organizer-v32';
+const VERSION = 'organizer-v33';
 const SHELL = [
   './',
   'index.html',

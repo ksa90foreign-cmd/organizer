@@ -2166,8 +2166,7 @@ document.addEventListener('click', e => {
     case 'ai-mic': aiToggleMic(); break;
     case 'ai-stop-voice': aiStopVoice(); break;
     case 'ai-toggle-voice': {
-      const order = ['fast', 'gemini', 'off'];
-      ai.voiceMode = order[(order.indexOf(ai.voiceMode) + 1) % order.length];
+      ai.voiceMode = ai.voiceMode === 'off' ? 'fast' : 'off';
       try {
         localStorage.setItem('organizer.ai.vmode', ai.voiceMode);
         localStorage.setItem('organizer.ai.voice', ai.voiceMode === 'off' ? '0' : '1');
@@ -3192,22 +3191,20 @@ async function aiSend(payload) {
   aiStopVoice();
   ai.busy = true;
   aiUpdateMicUi();
-  const sheetOpen = $('#sheet').dataset.kind === 'ai' && $('#sheet').classList.contains('open');
+  const isSheetOpen = () => $('#sheet').dataset.kind === 'ai' && $('#sheet').classList.contains('open');
   const uMsg = { role: 'user', text: payload.text || '🎙️ Голосовое сообщение…' };
   ai.msgs.push(uMsg);
-  if (sheetOpen) aiSheet();
-  else aiShowPill(payload.text ? ('«' + payload.text + '» — выполняю…') : 'Распознаю и выполняю…', { pulse: true });
+  if (isSheetOpen()) aiSheet();
+  else aiShowPill(payload.text ? ('«' + payload.text + '» — передаю Neon…') : 'Отправляю голос в Neon…', { pulse: true });
 
-  // отправляем несинхронизированные локальные правки в том же запросе без отдельного ожидания sync()
   const dirtyIds = Object.keys(state.dirty);
   const dirtyChanges = dirtyIds.map(id => state.records[id]).filter(Boolean);
 
   const now = new Date();
   const nowTime = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
   const history = ai.msgs.slice(-5, -1).map(m => ({ role: m.role === 'user' ? 'user' : 'model', text: m.text }));
-  const wantGeminiTts = ai.voiceMode === 'gemini';
   try {
-    const res = await callApi({
+    let res = await callApi({
       action: 'ai',
       since: state.rev,
       today: ymd(now),
@@ -3215,10 +3212,58 @@ async function aiSend(payload) {
       text: payload.text || '',
       audio: payload.audio || null,
       changes: dirtyChanges,
-      wantTts: wantGeminiTts,
       history
     });
     dirtyIds.forEach(id => { delete state.dirty[id]; });
+    if (Array.isArray(res.records) && res.records.length) {
+      res.records.forEach(r => {
+        if (!r || typeof r.id !== 'string') return;
+        state.records[r.id] = r;
+        delete state.dirty[r.id];
+      });
+      state.rev = Math.max(state.rev, res.rev || 0);
+      saveState();
+      render();
+    } else if (dirtyIds.length) {
+      saveState();
+    }
+
+    // Ожидаем ответ от единого мозга Gemini 4 Neon (обычно 15–35 секунд при включённом ПК)
+    if (res && res.pending && res.cmdId) {
+      if (!isSheetOpen()) {
+        aiShowPill('Neon обдумывает запрос…', { pulse: true, action: 'Чат', onAction: () => aiSheet() });
+      } else {
+        aiSheet();
+      }
+      const cmdId = res.cmdId;
+      const deadline = Date.now() + 95000;
+      let doneRes = null;
+      while (Date.now() < deadline) {
+        await new Promise(r => setTimeout(r, 2500));
+        try {
+          const st = await callApi({ action: 'ai_status', cmdId, since: state.rev });
+          if (st && st.ok && !st.pending) {
+            doneRes = st;
+            break;
+          }
+        } catch (pollErr) {}
+      }
+      if (!doneRes) {
+        const queuedMsg = {
+          role: 'model',
+          text: 'Команда сохранена в очередь Мозга — Neon выполнит её, как только включится ПК с Antigravity, и пришлёт итог в Telegram.',
+          applied: [],
+          undo: [],
+          undone: false
+        };
+        ai.msgs.push(queuedMsg);
+        if (isSheetOpen()) aiSheet();
+        else aiShowPill(queuedMsg.text, { autoHide: 8000 });
+        return;
+      }
+      res = doneRes;
+    }
+
     if (res.heard && payload.audio) uMsg.text = '🎙️ ' + res.heard;
     if (Array.isArray(res.records) && res.records.length) {
       res.records.forEach(r => {
@@ -3230,8 +3275,6 @@ async function aiSend(payload) {
       state.lastSync = Date.now();
       saveState();
       render();
-    } else if (dirtyIds.length) {
-      saveState();
     }
     const aMsg = {
       role: 'model',
@@ -3241,44 +3284,35 @@ async function aiSend(payload) {
       undone: false
     };
     ai.msgs.push(aMsg);
-    if ($('#sheet').dataset.kind === 'ai' && $('#sheet').classList.contains('open')) {
+    if (isSheetOpen()) {
       aiSheet();
     } else {
       const summary = aMsg.applied.length ? ('✓ ' + aMsg.applied.join(' · ') + ' — ') : '';
       aiShowPill(summary + aMsg.text, {
-        autoHide: 10000,
+        autoHide: 12000,
         action: aMsg.undo.length ? 'Отменить' : 'Чат',
         onAction: () => {
           aiHidePill();
           if (aMsg.undo.length && !aMsg.undone) {
             aMsg.undone = true;
             putMany(aMsg.undo);
-            toast('Изменения агента отменены');
+            toast('Изменения Neon отменены');
           } else {
             aiSheet();
           }
         }
       });
     }
-    // Мгновенная озвучка: быстрый голос устройства (0 мс) или уже готовый встроенный TTS Gemini из того же ответа
     if (ai.voiceMode !== 'off' && aMsg.text) {
-      if (ai.voiceMode === 'gemini') {
-        if (res.tts && res.tts.data) aiPlayTtsData(res.tts, aMsg.text);
-        else aiSpeak(aMsg.text, true);
-      } else {
-        aiSpeakBrowser(aMsg.text);
-      }
+      aiSpeakBrowser(aMsg.text);
     }
-    // Фоновая пересборка Excel-таймшита уже ПОСЛЕ ответа и старта озвучки
     if (Array.isArray(res.rebuildWeeks) && res.rebuildWeeks.length) {
       aiRebuildTimesheetsBg(res.rebuildWeeks);
     }
   } catch (e) {
-    const errTxt = (e && e.message === 'no_ai_key')
-      ? 'Не задан ключ Gemini в свойствах скрипта.'
-      : ('Не удалось связаться с агентом: ' + explainError(e));
+    const errTxt = 'Не удалось связаться с Мозгом: ' + explainError(e);
     ai.msgs.push({ role: 'model', text: errTxt, applied: [], undo: [] });
-    if ($('#sheet').dataset.kind === 'ai' && $('#sheet').classList.contains('open')) aiSheet();
+    if (isSheetOpen()) aiSheet();
     else aiShowPill(errTxt, { autoHide: 6000 });
   } finally {
     ai.busy = false;
@@ -3289,10 +3323,10 @@ async function aiSend(payload) {
 function aiSheet() {
   aiHidePill();
   const quick = [
-    ['Сводка дня', 'Сделай короткую сводку на сегодня: цели в работе, деньги и статус рабочего отчёта. Ничего не меняй.'],
-    ['Проверь отчёт', 'Проверь мои записи в рабочем отчёте за последние 7 дней: какие будние дни или слоты не заполнены? Ничего не меняй.'],
-    ['Цели в работе', 'Проанализируй мои цели в работе: на чём лучше сфокусироваться сегодня? Ничего не меняй.'],
-    ['Разбор денег', 'Подведи краткий итог по моим счетам, будущим выплатам и фиксированным тратам в месяц (и на сколько месяцев хватит запаса). Ничего не меняй.']
+    ['Что в Мозге?', 'Сделай короткую сводку по папке Мозг и текущим проектам: что в фокусе, чего жду и какие задания открыты. Ничего не меняй.'],
+    ['Проверь отчёт', 'Проверь мои записи в рабочем отчёте за последние 7 дней: какие будние дни или слоты не заполнены и всё ли переведено на английский? Ничего не меняй.'],
+    ['Сводка дня', 'Сделай короткую сводку на сегодня: цели в работе, деньги и главные приоритеты. Ничего не меняй.'],
+    ['Разбор денег', 'Подведи краткий итог по счетам, будущим выплатам и тратам в месяц. Ничего не меняй.']
   ];
   const logHtml = ai.msgs.length
     ? ai.msgs.map((m, idx) => {
@@ -3306,14 +3340,14 @@ function aiSheet() {
         const sayBtn = '<button type="button" class="link muted" data-action="ai-speak" data-text="' + esc(m.text) + '">🔊 Озвучить</button>';
         return '<div class="ai-msg a"><div>' + esc(m.text) + '</div>' + ops + '<div class="ai-msg-foot">' + sayBtn + undoBtn + '</div></div>';
       }).join('')
-    : '<p class="hint" style="padding:8px 2px">Скажите голосом или напишите: например, «запиши в отчёт за утро по Кривоколенному правку фасада», «поставь цель в работу» или «сделай сводку по деньгам». Изменения вносятся сразу с возможностью отмены.</p>';
+    : '<p class="hint" style="padding:8px 2px">Единый мозг <strong>Gemini 4 Neon</strong> — знает папку «Мозг», все проекты, ВКС, переписки, отчёты и финансы. Скажите голосом или напишите команду.</p>';
 
-  const vLabel = ai.voiceMode === 'fast' ? '⚡ Быстрый' : (ai.voiceMode === 'gemini' ? '✦ Голос Gemini' : 'Без звука');
+  const vLabel = ai.voiceMode !== 'off' ? '🔊 Озвучка' : 'Без звука';
   openSheet('ai',
     '<div class="ai-head">' +
-      '<h2>✦ Gemini</h2>' +
+      '<h2>✦ Neon</h2>' +
       '<div class="ai-head-r">' +
-        '<button type="button" class="ai-voice-btn' + (ai.voiceMode !== 'off' ? ' on' : '') + '" data-action="ai-toggle-voice" title="Переключить режим озвучки: Быстрый (мгновенно) → Голос Gemini → Без звука">' +
+        '<button type="button" class="ai-voice-btn' + (ai.voiceMode !== 'off' ? ' on' : '') + '" data-action="ai-toggle-voice" title="Включить или выключить озвучку ответа">' +
           '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/></svg>' +
           '<span>' + vLabel + '</span>' +
         '</button>' +
@@ -3322,7 +3356,7 @@ function aiSheet() {
       '</div>' +
     '</div>' +
     '<div class="ai-chips">' + quick.map(q => '<button type="button" class="ai-chip" data-action="ai-quick" data-q="' + esc(q[1]) + '">' + esc(q[0]) + '</button>').join('') + '</div>' +
-    '<div class="ai-log" id="aiLog">' + logHtml + (ai.busy ? '<div class="ai-msg a"><span class="hint">Думаю…</span></div>' : '') + '</div>' +
+    '<div class="ai-log" id="aiLog">' + logHtml + (ai.busy ? '<div class="ai-msg a"><span class="hint">Neon обдумывает…</span></div>' : '') + '</div>' +
     '<form class="ai-bar" id="fAi" autocomplete="off">' +
       '<input class="inp" id="aiInp" placeholder="Напишите или нажмите микрофон…" ' + (ai.busy ? 'disabled' : '') + '>' +
       '<button type="button" class="ai-btn mic" id="sheetMic" data-action="ai-mic" aria-label="Голосовой ввод">' +
