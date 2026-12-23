@@ -149,6 +149,19 @@ function draftsHtml(r) {
     ).join('') +
   '</div>';
 }
+function dispatchHtml(r) {
+  if (!r || r.status !== 'done') return '';
+  const dp = r.dispatch;
+  const proj = (dp && (dp.targetName || dp.project)) || (r.drafts && r.drafts.project) || '';
+  if (dp && dp.status === 'sent') {
+    return '<div style="margin-top:6px"><span class="mt">🚀 Передано в чат проекта' + (proj ? ' «' + esc(proj) + '»' : '') + '</span></div>';
+  }
+  if (dp && dp.status === 'pending') {
+    return '<div style="margin-top:6px"><span class="mt">⏳ Передаётся в Antigravity' + (proj ? ' («' + esc(proj) + '»)' : '') + '…</span></div>';
+  }
+  const label = proj ? ('🚀 В проект: ' + proj) : '🚀 В чат проекта';
+  return '<div style="margin-top:6px"><button type="button" class="btn sm" data-in="dispatch" data-id="' + esc(r.id) + '">' + esc(label) + '</button></div>';
+}
 function rowHtml(r, q) {
   const names = (r.files || []).map(f => f.name).join(', ');
   const hasDraft = !q && r.drafts && r.drafts.status === 'pending' && Array.isArray(r.drafts.variants) && r.drafts.variants.length;
@@ -158,6 +171,7 @@ function rowHtml(r, q) {
     (names ? '<span class="' + (r.text ? 'mt' : 'tx') + '">' + esc(names) + '</span>' : '') +
     (r.result ? '<span class="rs">' + esc(r.result) + '</span>' : '') +
     draftsHtml(r) +
+    (!q ? dispatchHtml(r) : '') +
     '<span class="mt">' + esc(fmtWhen(r.createdAt) + ' · ' + status) + '</span></div>' +
     '<button type="button" class="icon-btn" data-in="del" data-id="' + esc(r.id) + '" data-q="' + (q ? 1 : '') + '" aria-label="Удалить">×</button></li>';
 }
@@ -313,6 +327,28 @@ async function handleReplyAction(btn, choice) {
   }
 }
 
+async function handleDispatchAction(btn) {
+  const id = btn.dataset.id;
+  btn.disabled = true;
+  const orig = btn.textContent;
+  btn.textContent = 'Передаю…';
+  try {
+    const d = await api({ action: 'inbox_dispatch', id });
+    if (d.record) {
+      list = list.map(r => r.id === id ? d.record : r);
+      lsSet(LS_LIST, JSON.stringify(list));
+    } else {
+      await refresh();
+    }
+    setMsg('Задача поставлена в очередь — прилетит в рабочий чат Antigravity в течение минуты.');
+    render();
+  } catch (e) {
+    btn.disabled = false;
+    btn.textContent = orig;
+    setMsg('Не удалось передать в проект: проверьте подключение.');
+  }
+}
+
 root.addEventListener('click', async e => {
   const b = e.target.closest('[data-in]');
   if (!b) return;
@@ -332,6 +368,7 @@ root.addEventListener('click', async e => {
   }
   else if (a === 'reply-send') handleReplyAction(b, String(b.dataset.idx || '0'));
   else if (a === 'reply-no') handleReplyAction(b, 'no');
+  else if (a === 'dispatch') handleDispatchAction(b);
 });
 el('#inboxFile').addEventListener('change', e => addFiles(e.target.files));
 ta.addEventListener('input', () => { grow(); lsSet(LS_DRAFT, ta.value); });
