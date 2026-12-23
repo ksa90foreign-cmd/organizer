@@ -1,6 +1,6 @@
 /* Органайзер — service worker: работа без интернета.
    При обновлении index.html увеличьте номер версии ниже. */
-const VERSION = 'organizer-v31';
+const VERSION = 'organizer-v32';
 const SHELL = [
   './',
   'index.html',
@@ -10,7 +10,7 @@ const SHELL = [
   'icons/apple-touch-icon.png?v=2',
   'lib/qrcode.js',
   'meetings.js?v=2',
-  'inbox.js?v=3'
+  'inbox.js?v=4'
 ];
 const CACHE_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];
 const NAV_TIMEOUT = 4000; // сколько ждать сеть, прежде чем открыть сохранённую версию

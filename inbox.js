@@ -55,6 +55,11 @@ css.textContent = `
 .inbox-list .tx{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
 .inbox-list .mt{display:block;font-size:12.5px;color:var(--muted);margin-top:2px;overflow-wrap:anywhere}
 .inbox-list .rs{display:block;font-size:13.5px;margin-top:3px;overflow-wrap:anywhere}
+.in-drafts{display:grid;gap:6px;margin-top:8px;padding:9px 11px;border-radius:10px;background:var(--surface-2);border:1px solid var(--line)}
+.in-drafts-h{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11.5px;font-weight:600;text-transform:uppercase;letter-spacing:.07em;color:var(--muted)}
+.in-draft{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:7px 9px;border-radius:8px;background:var(--surface);border:1px solid var(--line);font-size:13.5px;line-height:1.42}
+.in-draft-txt{flex:1;min-width:0;overflow-wrap:anywhere}
+.in-draft-acts{display:flex;align-items:center;gap:5px;flex:0 0 auto;flex-wrap:wrap}
 @media (min-width:960px){.inbox{margin-top:20px}}
 `;
 document.head.appendChild(css);
@@ -125,13 +130,34 @@ function grow() { ta.style.height = 'auto'; ta.style.height = (ta.scrollHeight +
 function renderFiles() {
   chips.innerHTML = files.map((f, i) => '<span class="inbox-chip"><span>' + esc(f.name) + ' · ' + fmtSize(f.size) + '</span><button type="button" data-in="unfile" data-i="' + i + '" aria-label="Убрать ' + esc(f.name) + '">×</button></span>').join('');
 }
+function draftsHtml(r) {
+  const d = r && r.drafts;
+  if (!d || d.status !== 'pending' || !Array.isArray(d.variants) || !d.variants.length) return '';
+  const canTg = !!d.canSendTelegram;
+  return '<div class="in-drafts">' +
+    '<div class="in-drafts-h"><span>Варианты ответа (Neon)</span>' +
+      '<button type="button" class="link muted" data-in="reply-no" data-id="' + esc(r.id) + '" style="text-transform:none;letter-spacing:0;font-size:12.5px">Не отвечать</button>' +
+    '</div>' +
+    d.variants.map((v, idx) =>
+      '<div class="in-draft">' +
+        '<span class="in-draft-txt">' + (idx + 1) + ') ' + esc(v) + '</span>' +
+        '<span class="in-draft-acts">' +
+          '<button type="button" class="btn sm" data-in="copy-draft" data-text="' + esc(v) + '">Копировать</button>' +
+          (canTg ? '<button type="button" class="btn primary sm" data-in="reply-send" data-id="' + esc(r.id) + '" data-idx="' + idx + '">Отправить</button>' : '') +
+        '</span>' +
+      '</div>'
+    ).join('') +
+  '</div>';
+}
 function rowHtml(r, q) {
   const names = (r.files || []).map(f => f.name).join(', ');
-  const status = q ? (r.error || (sending && !net ? 'отправляется' : net || 'в очереди')) : r.status === 'done' ? 'разобрано' : 'ждёт разбора';
+  const hasDraft = !q && r.drafts && r.drafts.status === 'pending' && Array.isArray(r.drafts.variants) && r.drafts.variants.length;
+  const status = q ? (r.error || (sending && !net ? 'отправляется' : net || 'в очереди')) : hasDraft ? 'ждёт вашего ответа' : r.status === 'done' ? 'разобрано' : 'ждёт разбора';
   return '<li><div class="b">' +
     (r.text ? '<span class="tx">' + esc(r.text) + '</span>' : '') +
     (names ? '<span class="' + (r.text ? 'mt' : 'tx') + '">' + esc(names) + '</span>' : '') +
     (r.result ? '<span class="rs">' + esc(r.result) + '</span>' : '') +
+    draftsHtml(r) +
     '<span class="mt">' + esc(fmtWhen(r.createdAt) + ' · ' + status) + '</span></div>' +
     '<button type="button" class="icon-btn" data-in="del" data-id="' + esc(r.id) + '" data-q="' + (q ? 1 : '') + '" aria-label="Удалить">×</button></li>';
 }
@@ -142,9 +168,11 @@ function render() {
   pBtn.setAttribute('aria-label', panelOpen ? 'Свернуть входящие' : 'Развернуть входящие');
   pBtn.title = panelOpen ? 'Свернуть' : 'Развернуть';
   const sent = list.filter(r => !queue.some(q => q.id === r.id));
+  const draftsWait = sent.filter(r => r.drafts && r.drafts.status === 'pending' && Array.isArray(r.drafts.variants) && r.drafts.variants.length).length;
   const wait = queue.length + sent.filter(r => r.status !== 'done').length;
   toggle.hidden = !(queue.length + sent.length);
-  toggle.textContent = (open && panelOpen ? 'Свернуть' : wait ? 'Ждут разбора · ' + wait : 'Разобранное');
+  const label = draftsWait ? ('Варианты ответа · ' + draftsWait) : wait ? ('Ждут разбора · ' + wait) : 'Разобранное';
+  toggle.textContent = (open && panelOpen ? 'Свернуть' : label);
   toggle.setAttribute('aria-expanded', String(open && panelOpen));
   listEl.hidden = !open || !panelOpen;
   listEl.innerHTML = open && panelOpen ? queue.slice().reverse().map(r => rowHtml(r, true)).join('') + sent.map(r => rowHtml(r, false)).join('') : '';
@@ -213,8 +241,11 @@ async function flush() {
 async function refresh() {
   if (!cfg() || navigator.onLine === false) return;
   try {
+    const prevDrafts = list.some(r => r.drafts && r.drafts.status === 'pending' && r.drafts.variants && r.drafts.variants.length);
     list = (await api({ action: 'inbox_list' })).records || [];
     lsSet(LS_LIST, JSON.stringify(list));
+    const hasDrafts = list.some(r => r.drafts && r.drafts.status === 'pending' && r.drafts.variants && r.drafts.variants.length);
+    if (hasDrafts && !prevDrafts && panelOpen) open = true;
     render();
   } catch (e) {}
 }
@@ -260,7 +291,29 @@ async function remove(btn) {
   } catch (e) { btn.disabled = false; setMsg('Не удалось удалить: нет связи со скриптом.'); }
 }
 
-root.addEventListener('click', e => {
+async function handleReplyAction(btn, choice) {
+  const id = btn.dataset.id;
+  btn.disabled = true;
+  const orig = btn.textContent;
+  btn.textContent = choice === 'no' ? '…' : 'Отправляю…';
+  try {
+    const d = await api({ action: 'inbox_reply', id, choice });
+    if (d.record) {
+      list = list.map(r => r.id === id ? d.record : r);
+      lsSet(LS_LIST, JSON.stringify(list));
+    } else {
+      await refresh();
+    }
+    setMsg(choice === 'no' ? 'Отмечено: без ответа.' : 'Ответ отправлен в Telegram.');
+    render();
+  } catch (e) {
+    btn.disabled = false;
+    btn.textContent = orig;
+    setMsg('Не удалось отправить ответ: проверьте разрешение «Отвечать на сообщения» в Telegram (Чат-боты для бизнеса).');
+  }
+}
+
+root.addEventListener('click', async e => {
   const b = e.target.closest('[data-in]');
   if (!b) return;
   const a = b.dataset.in;
@@ -270,6 +323,15 @@ root.addEventListener('click', e => {
   else if (a === 'unfile') { files.splice(Number(b.dataset.i), 1); renderFiles(); }
   else if (a === 'toggle') { if (!panelOpen) { panelOpen = true; lsSet(LS_PANEL, '1'); open = true; } else { open = !open; } render(); if (open) refresh(); }
   else if (a === 'del') remove(b);
+  else if (a === 'copy-draft') {
+    try {
+      await navigator.clipboard.writeText(b.dataset.text || '');
+      b.textContent = 'Скопировано';
+      setTimeout(() => { b.textContent = 'Копировать'; }, 1500);
+    } catch (err) {}
+  }
+  else if (a === 'reply-send') handleReplyAction(b, String(b.dataset.idx || '0'));
+  else if (a === 'reply-no') handleReplyAction(b, 'no');
 });
 el('#inboxFile').addEventListener('change', e => addFiles(e.target.files));
 ta.addEventListener('input', () => { grow(); lsSet(LS_DRAFT, ta.value); });
@@ -290,7 +352,7 @@ root.addEventListener('drop', e => {
 const wake = () => { if (document.visibilityState === 'visible') { flush().then(refresh); } };
 window.addEventListener('online', wake);
 document.addEventListener('visibilitychange', wake);
-setInterval(() => { if (queue.length && document.visibilityState === 'visible') flush(); }, 60000);
+setInterval(() => { if (document.visibilityState === 'visible') { if (queue.length) flush(); refresh(); } }, 30000);
 
 ta.value = lsGet(LS_DRAFT) || '';
 grow();
